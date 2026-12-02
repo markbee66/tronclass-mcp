@@ -153,11 +153,12 @@ def main():
             st.button("清除連線／金鑰", on_click=clear_connection)
             base_url = st.text_input("API base URL", value="" if remote else defaults.base_url,
                                     key=f"base_url_ollama_{mode_key}", on_change=invalidate_connection,
-                                    placeholder="https://<目前入口>/v1", help="需包含 /v1；金鑰不可放在網址中。")
+                                    placeholder="https://<目前入口>/v1", help="需包含 /v1；金鑰不可放在網址中。" +
+                                    (f"先連線 WireGuard，再填入 {config.WIREGUARD_GATEWAY_URL}；此固定 VPN 位址可用 HTTP。" if remote else ""))
             if remote:
                 api_key = st.text_input("API key", type="password", key="remote_api_key",
                                         on_change=invalidate_connection,
-                                        help="只保留於目前 session；清除連線可移除金鑰。遠端請使用 HTTPS。")
+                                        help="只保留於目前 session；清除連線可移除金鑰。遠端請使用 HTTPS，指定 WireGuard 閘道可在 VPN 內使用 HTTP。")
                 model = config.REMOTE_OLLAMA_MODEL
                 st.markdown(f"模型名稱：`{model}`")
                 if st.session_state.get("remote_model_setting") != model:

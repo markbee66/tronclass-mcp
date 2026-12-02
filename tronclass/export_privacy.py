@@ -1,6 +1,8 @@
 """Allowlisted connection settings for records intended to be shared."""
 from urllib.parse import urlparse
 
+from tronclass.config import is_wireguard_gateway
+
 
 def redact_connection(value, base_url, api_key=""):
     """Remove connection secrets even when an upstream response echoes them."""
@@ -23,6 +25,8 @@ def redact_connection(value, base_url, api_key=""):
 def connection_label(base_url):
     if not base_url:
         return "not_configured"
+    if is_wireguard_gateway(base_url):
+        return "remote_wireguard"
     parsed = urlparse(base_url)
     scope = "local" if parsed.hostname in {"localhost", "127.0.0.1", "::1"} else "remote"
     return scope + "_" + parsed.scheme
