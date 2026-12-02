@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, getproxies, proxy_bypass
 
-from tronclass.config import Settings, cloudflare_token, is_wireguard_gateway
+from tronclass.config import Settings, cloudflare_token, is_zerotier_gateway
 from tronclass.export_privacy import redact_connection
 
 
@@ -51,8 +51,8 @@ def retry_hint(value):
 
 def connection_hint(exc, base_url):
     """Name the failure class so each tester can act on it; never echo the URL, key or proxy."""
-    if is_wireguard_gateway(base_url):
-        return "請確認 WireGuard 已連線，並請負責人檢查閘道與 VPN 防火牆。"
+    if is_zerotier_gateway(base_url):
+        return "請確認 ZeroTier 已連線，並請負責人檢查閘道與 VPN 防火牆。"
     reason = getattr(exc, "reason", exc)
     url = urlparse(base_url)
     # urllib follows the system proxy (environment or Windows settings); curl.exe does not.
@@ -94,8 +94,8 @@ def validate_ollama_connection(base_url, api_key=""):
     if not url.path.rstrip("/").endswith("/v1"):
         raise ModelError("API base URL 需包含 /v1。")
     if (api_key and url.scheme != "https" and url.hostname not in {"localhost", "127.0.0.1", "::1"}
-            and not is_wireguard_gateway(base_url)):
-        raise ModelError("含 API key 的遠端連線必須使用 HTTPS；只有 localhost／loopback 與指定 WireGuard 閘道可使用 HTTP。")
+            and not is_zerotier_gateway(base_url)):
+        raise ModelError("含 API key 的遠端連線必須使用 HTTPS；只有 localhost／loopback 與指定 ZeroTier 閘道可使用 HTTP。")
     if any(ord(char) < 33 or ord(char) > 126 for char in api_key):
         raise ModelError("API key 格式無效，請重新貼上金鑰。")
 
@@ -117,7 +117,7 @@ class HttpModelClient:
         )
         try:
             handlers = [NoRedirect()]
-            if is_wireguard_gateway(base):
+            if is_zerotier_gateway(base):
                 # The VPN-only HTTP exception must never send credentials to a proxy.
                 handlers.insert(0, ProxyHandler({}))
             with build_opener(*handlers).open(request, timeout=timeout or self.settings.timeout_seconds) as response:
@@ -147,13 +147,13 @@ class HttpModelClient:
             hint = "服務要求重新導向；為保護金鑰不會轉送，請取得正確入口。" if 300 <= exc.code < 400 else hints.get(exc.code, "請確認服務狀態與目前入口。")
             raise ModelError(f"模型服務回傳 HTTP {exc.code}。{hint}") from None
         except (TimeoutError, socket.timeout) as exc:
-            hint = connection_hint(exc, base) if is_wireguard_gateway(base) else ""
+            hint = connection_hint(exc, base) if is_zerotier_gateway(base) else ""
             raise ModelError("模型回應逾時，請稍後重試或聯絡負責人確認模型執行狀況。" + hint) from None
         except (URLError, OSError) as exc:
             if self.settings.provider == "cloudflare":
                 raise ModelError("無法連線 Cloudflare，請確認網路與服務網址。") from None
             if isinstance(getattr(exc, "reason", None), (TimeoutError, socket.timeout)):
-                hint = connection_hint(exc, base) if is_wireguard_gateway(base) else ""
+                hint = connection_hint(exc, base) if is_zerotier_gateway(base) else ""
                 raise ModelError("模型回應逾時，請稍後重試。" + hint) from None
             raise ModelError(f"無法連線 Ollama。{connection_hint(exc, base)}") from None
         except (ValueError, UnicodeError) as exc:
