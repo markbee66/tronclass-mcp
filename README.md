@@ -21,39 +21,42 @@ $env:OLLAMA_MODEL = "填入 ollama list 顯示的完整名稱"
 
 ## 共用學校虛擬機的 Ollama API
 
-組員在自己的電腦執行本專案，SQLite 查詢、Streamlit 介面與 Python 流程仍在組員電腦；模型推論透過 API 交給學校虛擬機的 GPU。組員只需啟動自己的網頁介面；Ollama、API 閘道與 Tunnel 由虛擬機負責人維持運作。組員不用安裝 Ollama、下載模型、安裝 Tailscale 或登入 Cloudflare。
+組員在自己的電腦執行本專案，SQLite 查詢、Streamlit 介面與 Python 流程仍在組員電腦；模型推論經 **WireGuard VPN → portproxy → 現有 API 閘道 → Ollama** 交給學校虛擬機的 GPU。虛擬機有固定公開 IP，但 API 只透過 VPN 位址提供；WireGuard、Ollama 與 API 閘道由虛擬機負責人維持運作。組員需安裝 WireGuard，不用安裝 Ollama、下載模型或登入 Cloudflare。
 
 ### 組員設定
 
 #### 從 Streamlit 介面連線（建議）
 
-1. 在自己電腦的專案資料夾**雙擊 `Start-App.bat`**。第一次會自動建立 `.venv` 並安裝套件（約一兩分鐘，需要網路與 Python 3.11 以上；沒有 Python 時視窗會提示下載位置），之後雙擊會直接開啟瀏覽器。介面只在你自己的電腦提供：優先使用 `http://localhost:8501`，連接埠被占用時依序改用 8502、8503 等，以視窗顯示並自動開啟的實際網址為準。使用時保持黑色視窗開啟，關閉視窗即停止。啟動檔不讀取也不設定任何金鑰。熟悉指令者仍可依下方「啟動」手動執行；XAMPP 不負責啟動它。若透過有網路限制的執行環境啟動，外連仍會受該環境限制，請回到自己電腦直接雙擊啟動。
-2. 頁面開啟時已預設「模型服務」**Ollama**、「Ollama 連線方式」**遠端 Ollama API**，不需另外點選；底層仍使用 `provider=ollama`。這個介面預設不受 `LLM_PROVIDER` 或 `[app] provider` 影響，這兩項設定仍用於 CLI／批次評估；要用本機 Ollama 或 Cloudflare 時在左側切換即可。
-3. 在 **API base URL** 貼上負責人提供的目前網址，必須包含 `/v1`，例如 `https://<目前入口>/v1`。遠端含金鑰連線必須使用 HTTPS；只有 localhost／loopback 可用 HTTP。網址不可包含金鑰、帳密或 query string。
-4. 在遮蔽的 **API key** 欄位輸入負責人私下提供的金鑰（公開示例：`fake-team-key-do-not-use`）。金鑰只留在目前 Streamlit session，不會存檔或修改全域環境變數；介面不會自動讀取 `OLLAMA_API_KEY`。
-5. **模型名稱** 唯讀顯示 `tronclass-system1:latest`，遠端模式沒有模型輸入框或下拉選單，一般組員只需設定 API 網址與 API key。按 **檢查連線** 後會查詢 `/models` 並確認該模型存在；不存在就顯示明確錯誤，不會改用其他模型。畫面 rerun 不會自動查詢清單。
-6. 檢查成功後送出課業問題。檢查連線與問答共用目前網址、金鑰及固定模型設定，請求由 Python 後端發送，Quick Tunnel 使用 `stream=false`。切換網址、金鑰或連線方式會清除過期連線狀態、模型清單及原對話，需重新檢查。清單存在只代表服務列出該模型，實際推論仍需送出問題驗收。
-7. 使用完畢按 **清除連線／金鑰**，移除遠端網址、金鑰與對話，唯讀模型名稱保留。session 結束後需重新輸入。切換到 **本機 Ollama** 可連接沒有金鑰的本機服務，仍可手動輸入或從模型清單選擇模型；原有 **Cloudflare → Claude** 的模型設定與憑證功能保留。
+1. 從 [WireGuard 官方網站](https://www.wireguard.com/install/)安裝 WireGuard，匯入負責人**私下提供的個人設定檔**，啟用連線。每人使用自己的設定檔；設定檔內含私鑰，不得提交 Git、共用給其他人或貼到公開 README、issue、PR、截圖與聊天紀錄。
+2. 在自己電腦的專案資料夾**雙擊 `Start-App.bat`**。第一次會自動建立 `.venv` 並安裝套件（約一兩分鐘，需要網路與 Python 3.11 以上；沒有 Python 時視窗會提示下載位置），之後雙擊會直接開啟瀏覽器。介面只在你自己的電腦提供：優先使用 `http://localhost:8501`，連接埠被占用時依序改用 8502、8503 等，以視窗顯示並自動開啟的實際網址為準。使用時保持黑色視窗開啟，關閉視窗即停止。啟動檔不讀取也不設定任何金鑰。熟悉指令者仍可依下方「啟動」手動執行；XAMPP 不負責啟動它。若透過有網路限制的執行環境啟動，外連仍會受該環境限制，請回到自己電腦直接雙擊啟動。
+3. 頁面開啟時已預設「模型服務」**Ollama**、「Ollama 連線方式」**遠端 Ollama API**，不需另外點選；底層仍使用 `provider=ollama`。這個介面預設不受 `LLM_PROVIDER` 或 `[app] provider` 影響，這兩項設定仍用於 CLI／批次評估；要用本機 Ollama 或 Cloudflare 時在左側切換即可。
+4. 確認 WireGuard 已連線後，在 **API base URL** 填入 `http://10.213.47.1:8080/v1`，必須包含 `/v1`。WireGuard 已加密 VPN 傳輸，此開發者指定的固定 VPN 位址可用 HTTP 加金鑰；其他含金鑰的遠端連線仍必須使用 HTTPS（localhost／loopback 可用 HTTP）。網址不可包含金鑰、帳密、query string 或 fragment，也不要填伺服器公開 IP。
+5. 在遮蔽的 **API key** 欄位輸入負責人私下提供的金鑰（公開示例：`fake-team-key-do-not-use`）。金鑰只留在目前 Streamlit session，不會存檔或修改全域環境變數；介面不會自動讀取 `OLLAMA_API_KEY`。
+6. **模型名稱** 唯讀顯示 `tronclass-system1:latest`，遠端模式沒有模型輸入框或下拉選單，一般組員只需設定 API 網址與 API key。按 **檢查連線** 後會查詢 `/models` 並確認該模型存在；不存在就顯示明確錯誤，不會改用其他模型。畫面 rerun 不會自動查詢清單。
+7. 檢查成功後送出課業問題。檢查連線與問答共用目前網址、金鑰及固定模型設定，請求由 Python 後端發送，仍使用 `stream=false`。切換網址、金鑰或連線方式會清除過期連線狀態、模型清單及原對話，需重新檢查。清單存在只代表服務列出該模型，實際推論仍需送出問題驗收。
+8. 使用完畢按 **清除連線／金鑰**，移除遠端網址、金鑰與對話，唯讀模型名稱保留。session 結束後需重新輸入。切換到 **本機 Ollama** 可連接沒有金鑰的本機服務，仍可手動輸入或從模型清單選擇模型；原有 **Cloudflare → Claude** 的模型設定與憑證功能保留。
 
 遠端模型的唯一執行設定來源是 `tronclass/config.py` 的 `REMOTE_OLLAMA_MODEL`。開發者要調整部署模型時只修改此常數並重新啟動 Streamlit；介面顯示、連線檢查與問答都引用這個值，不受 `OLLAMA_MODEL` 或舊 session 模型欄位覆寫。此為介面使用設定，API 閘道不新增模型限制，仍只負責既有頻率限制及安全保護。CLI／本機 Ollama 仍可使用 `OLLAMA_MODEL`。
 
-若缺少設定，依欄位提示補齊；HTTP 401 請確認金鑰，404 請確認完整模型名稱、`/v1` 與目前入口，429 請依 `Retry-After` 提示等待，頻率限制由伺服器控制。逾時請稍後重試或聯絡負責人；入口失效／離線時取得新網址再檢查。為保護金鑰，程式不跟隨重新導向，請使用正確 API 入口。
+HTTP 例外的唯一設定來源是同檔的 `WIREGUARD_GATEWAY_URL`，不可由環境變數或 UI 覆寫。只有 scheme、host、port 全部相同才符合例外；同 IP 不同 port、其他私有 IP 或主機都不接受 HTTP 加金鑰，既有 `/v1` 與 URL 安全檢查仍適用。UI 的 API base URL 欄位只是選擇連線目標，不能增加 HTTP 例外。
+
+若缺少設定，依欄位提示補齊。無法連線或逾時時，先確認 WireGuard 已連線，再請負責人檢查閘道；HTTP 401 請確認金鑰，404 請確認完整模型名稱與 `/v1`，429 請依 `Retry-After` 提示等待，頻率限制由伺服器控制。為保護金鑰，程式不跟隨重新導向，請使用正確 API 入口。
 
 #### CLI／環境變數方式（保留相容性）
 
-先取得已包含本節金鑰支援的專案版本；如果先前手動套用過 `tronclass-api-key.patch`，請先檢查自己的 diff，勿重複套用。依下方「啟動」建立 Python 3.11 以上的 `.venv` 並安裝依賴，再向虛擬機負責人私下取得三項資料：
+先取得已包含本節金鑰支援的專案版本；如果先前手動套用過 `tronclass-api-key.patch`，請先檢查自己的 diff，勿重複套用。依下方「啟動」建立 Python 3.11 以上的 `.venv` 並安裝依賴，再私下取得個人 WireGuard 設定檔與 API key，先連線 VPN：
 
 | 項目 | 範例／說明 |
 |---|---|
-| API base URL | `https://<目前入口>.trycloudflare.com/v1`，需包含 `/v1` |
+| API base URL | `http://10.213.47.1:8080/v1`，需先連上 WireGuard 並包含 `/v1` |
 | 模型名稱 | 本次部署為 `tronclass-system1:latest`，由 `qwen3:8b` 建立，context 設為 32768 |
-| API key | 負責人提供的組員存取金鑰，不是 Cloudflare token 或 Ollama 雲端金鑰 |
+| API key | 負責人提供的組員存取金鑰，不是 WireGuard 私鑰、Cloudflare token 或 Ollama 雲端金鑰 |
 
 CLI／批次評估可在專案根目錄的同一個 PowerShell 設定：
 
 ```powershell
 $env:LLM_PROVIDER = "ollama"
-$env:OLLAMA_BASE_URL = "https://<目前入口>.trycloudflare.com/v1"
+$env:OLLAMA_BASE_URL = "http://10.213.47.1:8080/v1"
 $env:OLLAMA_MODEL = "tronclass-system1:latest"
 # 將金鑰貼在密碼欄，避免把它直接寫進命令歷史。
 $apiCredential = Get-Credential -UserName "api" -Message "請在密碼欄貼上組員 API key"
@@ -65,13 +68,39 @@ Invoke-RestMethod "$env:OLLAMA_BASE_URL/models" -Headers @{Authorization = "Bear
 
 以上環境設定保留給 CLI／批次評估使用；Streamlit 請依上方介面步驟輸入網址與金鑰，再按「檢查連線」。啟動器開啟的 `localhost` 網址是組員自己的介面，不是虛擬機 API；連接埠以啟動視窗顯示為準。程式會在模型清單與問答請求都加上 `Authorization: Bearer ...`；CLI 金鑰從環境讀取，介面金鑰由目前 session 注入，不放入 `Settings`、模型 metadata 或匯出紀錄。本機無驗證的 Ollama 不需要金鑰。
 
-即使入口使用 Cloudflare Tunnel，`LLM_PROVIDER` 仍是 `ollama`；下方「Cloudflare → Claude」是另一種由雲端模型運算、使用不同憑證與計費的服務。
+WireGuard 只提供到學校虛擬機的 VPN 連線，`LLM_PROVIDER` 仍是 `ollama`；下方「Cloudflare → Claude」是另一種由雲端模型運算、使用不同憑證與計費的服務。
 
 ### 虛擬機負責人的啟動、停用與換金鑰
 
 API 閘道只做金鑰驗證、路徑保護與每分鐘頻率限制，不限制已安裝模型、輸出 token、上下文、訊息長度或工具呼叫參數。OpenAI 相容的 `tools`、`tool_calls`、工具訊息與生成參數會原樣轉送；模型及 Ollama 自身的限制仍適用。MCP 工具由組員的 client 執行，這個模型 API 不提供虛擬機的 shell 或檔案操作。
 
-虛擬機端需要 PowerShell 7、Python 3.11 以上、官方 cloudflared；Ollama 必須只監聽本機 11434。在專案根目錄執行：
+虛擬機端需要 PowerShell 7、Python 3.11 以上與 WireGuard。Ollama 只監聽 loopback 的 11434，現有閘道只監聽 `127.0.0.1:11435`；不要改成 `0.0.0.0`、公開 IP 或 VPN IP，也不要對外開放 11434／11435。VPN 的 TCP 8080 由 Windows portproxy 接收，轉到 loopback 閘道。
+
+#### WireGuard、portproxy 與防火牆（管理員設定）
+
+1. 在虛擬機安裝並啟用 WireGuard 伺服器，VPN 位址為 `10.213.47.1`，監聽 **UDP 51820**。個人 peer 的連線端點使用 `<伺服器公開 IP>:51820`，每位組員使用獨立私鑰與 VPN 位址；路由須可到達 `10.213.47.1`。伺服器與個人設定檔、私鑰一律放在 repo 外，以私密管道交付，不得提交或貼到公開處。本文件不存放實際公開 IP、金鑰或 WireGuard 設定檔。
+2. 以管理員 PowerShell 檢查既有 portproxy；**已正確設定就保留，不重複新增**。只在尚未設定時新增下列規則；若原規則有誤，先修正該規則的監聽位址與目的地，不要建立任何監聽所有介面或公開 IP 的規則：
+
+```powershell
+netsh interface portproxy show v4tov4
+# 僅首次新增；listenaddress 必須是 WireGuard VPN 位址。
+netsh interface portproxy add v4tov4 listenaddress=10.213.47.1 listenport=8080 connectaddress=127.0.0.1 connectport=11435 protocol=tcp
+```
+
+portproxy 的 `listenaddress` 指定接收介面，`connectaddress` 指定轉送目的地；可參考 [Microsoft portproxy 說明](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-interface)。
+
+3. Windows 防火牆針對本服務僅開 **UDP 51820**，以及**目的地為 VPN 位址、來源限實際 VPN 網段的 TCP 8080**。先檢查現有規則；正確的規則不用重建，既有允許任意來源的 8080／11434／11435 規則須停用或縮限。以下僅供尚未建立規則時使用，將 `<VPN 網段/CIDR>` 換成實際私有 VPN 網段；不要直接照貼佔位字，也不要將來源改成 Any。學校／上游防火牆對本服務只需允許到 `<伺服器公開 IP>` 的 UDP 51820，不開公網 TCP 8080、11434 或 11435：
+
+```powershell
+New-NetFirewallRule -DisplayName "TronClass WireGuard UDP" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 51820 -Profile Any
+New-NetFirewallRule -DisplayName "TronClass API from VPN" -Direction Inbound -Action Allow -Protocol TCP -LocalAddress 10.213.47.1 -LocalPort 8080 -RemoteAddress "<VPN 網段/CIDR>" -Profile Any
+```
+
+`LocalAddress` 與 `RemoteAddress` 限制可參考 [Microsoft 防火牆規則說明](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule)。啟動腳本不修改 WireGuard、portproxy 或防火牆；既有 SSH、SMB、系統服務與更新仍由虛擬機／學校管理員維護。
+
+#### 啟動、驗證與停用閘道
+
+在專案根目錄執行：
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-gateway.txt
@@ -79,29 +108,29 @@ API 閘道只做金鑰驗證、路徑保護與每分鐘頻率限制，不限制�
 .\tools\Start-SharedOllamaApi.ps1 -RotateKey -RequestsPerMinute 30
 ```
 
-啟動腳本先確認 Ollama 與閘道都只監聽本機、驗證匿名請求被拒絕，再建立 Tunnel。任何啟動步驟失敗都會停止此次建立的程序。金鑰不出現在程序參數、終端輸出或存取 log。
+啟動腳本先確認 Ollama 與閘道都只監聽 loopback，檢查帶金鑰的模型清單請求成功、匿名請求回傳 401，僅啟動及檢查閘道，不再建立外部入口，也不產生 `endpoint.txt`。任何啟動步驟失敗都會停止此次建立的程序。金鑰不出現在程序參數、終端輸出或存取 log。舊參數 `-LocalOnly` 與 `-CloudflaredPath` 保留接受，但均不再有作用。
 
 - 私有狀態目錄是 `$env:LOCALAPPDATA\TronClassOllamaAPI`，不在 Git checkout 裡；ACL 僅授權目前 Windows 使用者與 SYSTEM。管理員或已取得同一使用者權限的程式仍可能讀取，這不是整台虛擬機的安全保證。
-- 在狀態目錄的 `endpoint.txt` 查看 API base URL、`api-key.txt` 取得金鑰，私下交給組員；不要貼到公開 README、issue、PR、截圖或聊天紀錄。金鑰、入口、程序狀態與 log 檔名也已加入 `.gitignore`。
+- 在狀態目錄的 `api-key.txt` 取得金鑰，私下交給組員；API base URL 固定填 `http://10.213.47.1:8080/v1`，不使用舊入口檔。金鑰、WireGuard 設定檔與私鑰不得提交或公開；程序狀態與 log 也不要貼到公開處。
+- 連上 VPN 的組員可先執行 `Test-NetConnection 10.213.47.1 -Port 8080`，再於介面填入網址與金鑰，按「檢查連線」。VPN 內匿名存取 `/v1/models` 仍須回 401；金鑰正確才回模型清單。最後送出一題問題驗證推論，與自動化 mock 測試分開。
 - 預設所有組員共用 **30 次／滑動 60 秒**，模型清單與問答都計入；超過時回傳 `429` 與 `Retry-After`。沒有每小時配額或同時執行數限制；單次複雜任務仍可能消耗大量 GPU／記憶體，請觀察壓力測試。
 - 調整頻率：先停止再以 `Start-SharedOllamaApi.ps1 -RequestsPerMinute 120` 啟動；不帶 `-RotateKey` 會保留金鑰。限制由虛擬機端設定，client 不能自行提高。重啟會重置記憶體中的計數。
-- 緊急停止：執行 `.\tools\Stop-SharedOllamaApi.ps1`。只停止記錄且啟動時間匹配的閘道／Tunnel 程序，本機 Ollama 保留。
-- 金鑰疑似外洩：先停止，再以 `-RotateKey` 啟動，私下重新發送新金鑰與新入口。只刪 README 或把 repo 改私人不會撤銷憑證。
-- 本機預檢：`Start-SharedOllamaApi.ps1 -RotateKey -LocalOnly` 不建立 Tunnel；測完先停止，再正常啟動。
-- Quick Tunnel 免費且不需帳號或網域，但重啟後網址會改、沒有 uptime 保證，且官方不支援 SSE。閘道本身能轉送串流，但 **Quick Tunnel 請用 `stream=false`**；要測 SSE，請改用支援 SSE 的 named tunnel 或其他 HTTPS 入口並實測。網域註冊費另計。[免費入口](https://developers.cloudflare.com/workers/wrangler/commands/tunnel/)、[限制](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
-- 虛擬機及 Tunnel 需持續運作；沒有開機自動啟動。Cloudflare 提供傳輸入口，模型仍在虛擬機運算；問題與回答會經過 Cloudflare，不要用未獲授權的真實學生資料測試。
+- 緊急停止：執行 `.\tools\Stop-SharedOllamaApi.ps1`，只停止記錄且啟動時間匹配的程序，本機 Ollama 保留。停止閘道不會停用 WireGuard、portproxy 或防火牆規則；需撤銷個別 VPN 存取時，由負責人移除該 peer。
+- 金鑰疑似外洩：先停止，再以 `-RotateKey` 啟動，私下重新發送新 API key；固定 VPN 網址不變。若 WireGuard 私鑰或個人設定檔外洩，另撤銷對應 peer 並重新配發，不能只換 API key。只刪 README 或把 repo 改私人不會撤銷憑證。
+- 虛擬機、WireGuard 與閘道需持續運作；本腳本不設定開機自動啟動。組員與負責人皆不得用未獲授權的真實學生資料測試。
 - 對外只提供帶金鑰的 `GET /v1/models` 與 `POST /v1/chat/completions`；管理 API、docs、其他路徑、query 憑證及帶 Origin 的瀏覽器跨站請求都被拒絕。不跟隨上游重新導向、不把組員金鑰轉送給 Ollama，也不回傳上游錯誤細節。
-- 腳本不修改 Windows／學校防火牆，不開放 11434 或 11435 的外網入站。既有 SSH、SMB、系統服務與更新仍由虛擬機／學校管理員維護。
-- 問答下載及批次 JSONL／CSV 改記 `connection`（例如 `remote_https`），不記錄真實 `base_url`；設定中的 DB／prompt 路徑只輸出檔名，模型與其他實驗參數保留。這不會清除過去匯出的檔案，也不會遮蔽使用者自己寫進問題或答案的內容。
+- 問答下載及批次 JSONL／CSV 改記 `connection`（WireGuard 為 `remote_wireguard`），不記錄真實 `base_url`；設定中的 DB／prompt 路徑只輸出檔名，模型與其他實驗參數保留。這不會清除過去匯出的檔案，也不會遮蔽使用者自己寫進問題或答案的內容。
 
 | 症狀 | 處理方式 |
 |---|---|
-| HTTP 401 | 介面更新 API key 欄位；CLI 確認 `OLLAMA_API_KEY`；不要在錯誤回報貼金鑰 |
-| HTTP 429 | 按 `Retry-After` 等待；大量測試由負責人調高頻率 |
-| HTTP 404 | 確認網址含 `/v1`、入口未更換、路徑屬於允許的 API |
-| HTTP 502／530、DNS 或連線錯誤 | 檢查本機 Ollama、閘道與 Tunnel |
-| 「無法連線 Ollama」後面標示原因 | 錯誤會指出這台電腦的失敗類型，不顯示網址、金鑰或代理位址：**系統代理**（Python 會使用 Windows／環境變數代理，curl.exe 不會）請確認代理／VPN 軟體或關閉系統代理；**DNS** 請確認網址或換網路／DNS；**HTTPS 憑證**多為防毒或公司網路攔截，請關閉 HTTPS 掃描或換網路；**連線被拒絕**請確認 ollama serve 或目前入口；**連線被中途中斷**多為 VPN、防毒或防火牆切斷，請暫時關閉或換網路；**網路無法到達**請確認已連網或關閉 VPN；**防火牆禁止 Python 連線**請允許 Python 存取網路。顯示「原因未能判定（錯誤類型）」時，回報時附上括號內的類型名稱即可，勿附網址或金鑰；仍顯示舊版沒有原因的訊息，代表這台電腦尚未 `git pull` 或未重開 Streamlit |
-| 模型繁忙、逾時或任務太長 | 檢查 GPU／Ollama、模型 context 與 client timeout；閘道不額外限制生成長度，Tunnel 自身限制仍適用 |
+| VPN 未連線／無法連線 Ollama | 先確認 WireGuard 已啟用、有近期握手，且個人設定檔包含到 `10.213.47.1` 的路由；無握手時請負責人檢查 `<伺服器公開 IP>:51820`、UDP 51820 與 peer 設定，不要停用 VPN 後直接連公開 IP |
+| VPN 已連線但 TCP 8080 不通 | 負責人確認 WireGuard 介面、portproxy 的 VPN 監聽位址與 loopback 轉送目的地、限 VPN 網段的 Windows 防火牆規則，以及閘道是否啟動；若 Python 使用系統代理，讓此 VPN 位址直接連線 |
+| HTTP 401 | 已到達閘道但金鑰缺少或錯誤；介面更新 API key 欄位，CLI 確認 `OLLAMA_API_KEY`；換金鑰後重新取得，不要在錯誤回報貼金鑰 |
+| HTTP 429 | 按 `Retry-After` 等待；模型清單也計入次數，大量測試由負責人調高頻率，client 不自動重試 |
+| HTTP 404 | 確認網址含 `/v1`、固定模型存在、路徑屬於允許的 API |
+| HTTP 502 | 負責人檢查 loopback Ollama 與閘道，不要開放原生 Ollama 或管理 API |
+| 逾時、模型繁忙或任務太長 | 先依提示「請確認 WireGuard 已連線」檢查 VPN，再檢查閘道、GPU／Ollama、模型 context 與 client timeout；閘道不額外限制生成長度，不自動補送模型請求 |
+| 其他 HTTPS／本機入口顯示連線原因 | 依安全錯誤提示檢查系統代理、DNS、HTTPS 憑證或防火牆；回報僅附錯誤類型，勿附網址、金鑰、代理位址或 WireGuard 設定檔 |
 
 ## Cloudflare → Claude
 
@@ -175,7 +204,7 @@ $env:LLM_MAX_TOKENS = "0"
 
 Cloudflare Claude 仍需要正整數 `max_tokens`，預設 2048，不接受 0。Ollama 未指定上限時，匯出 `max_tokens` 為 JSON null／CSV 空值，表示 client 沒有送出這個參數。
 
-模型回報 `finish_reason=length` 時，介面會明確標示未完成；沒有可顯示回答時也會說明輸出預算問題，不把它誤報成一般空回答。不會自動重試或無限續寫。請檢查自訂預算、剩餘 context 與呼叫端 timeout，再重新提問；HTTP 逾時或 Tunnel 中斷是不同問題。
+模型回報 `finish_reason=length` 時，介面會明確標示未完成；沒有可顯示回答時也會說明輸出預算問題，不把它誤報成一般空回答。不會自動重試或無限續寫。請檢查自訂預算、剩餘 context 與呼叫端 timeout，再重新提問；HTTP 逾時或 VPN 連線中斷是不同問題。
 
 ### 回應延遲：寒暄快速回覆、思考模式與測量
 
@@ -202,7 +231,7 @@ Cloudflare Claude 仍需要正整數 `max_tokens`，預設 2048，不接受 0。
 **測量欄位。** 每次回答的 metadata 記錄：
 
 - `timing.preparation_seconds`：讀取 SQLite、組 prompt。
-- `timing.model_request_seconds`：模型 HTTP 往返，包含網路／Tunnel、排隊、模型載入、prompt 處理、思考與生成；client 無法再細分，**不等於思考時間**。
+- `timing.model_request_seconds`：模型 HTTP 往返，包含網路／VPN、排隊、模型載入、prompt 處理、思考與生成；client 無法再細分，**不等於思考時間**。
 - `timing.total_seconds`，以及服務實際回傳的 `usage`、`finish_reason`、`reasoning_characters`。
 
 服務沒有提供的欄位保留 null，不自行估算。介面在回答下方顯示這些值；批次 CSV 新增 `route`、`model_called`、`thinking`、`preparation_seconds`、`model_request_seconds`、`prompt_tokens`、`completion_tokens`、`reasoning_characters`，空白代表未知或不適用。課程資料約 39,572 字元（字元數，不是 token 數）；實際 token 數以服務回傳的 `prompt_tokens` 為準。

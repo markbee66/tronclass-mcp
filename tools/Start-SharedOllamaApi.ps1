@@ -5,6 +5,7 @@ param(
     [switch]$LocalOnly,
     [string]$CloudflaredPath
 )
+# LocalOnly and CloudflaredPath are accepted for compatibility and have no effect.
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $stateRoot = Join-Path $env:LOCALAPPDATA 'TronClassOllamaAPI'
@@ -12,7 +13,7 @@ $pythonExe = Join-Path $repoRoot '.venv\Scripts\python.exe'
 if ($RequestsPerMinute -lt 1) { throw 'RequestsPerMinute must be positive.' }
 if (-not (Test-Path -LiteralPath $pythonExe)) { throw 'Create .venv and install requirements-gateway.txt first.' }
 New-Item -ItemType Directory -Path $stateRoot -Force | Out-Null
-# Keep keys, endpoint and logs outside Git and readable only by this Windows user and SYSTEM.
+# Keep keys and logs outside Git and readable only by this Windows user and SYSTEM.
 $acl = [Security.AccessControl.DirectorySecurity]::new()
 $acl.SetAccessRuleProtection($true, $false)
 $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -55,8 +56,6 @@ $apiKey = [IO.File]::ReadAllText($keyPath).Trim()
 $env:TRONCLASS_API_KEY_FILE = $keyPath
 $env:TRONCLASS_API_RPM = $RequestsPerMinute.ToString()
 $children = @()
-$endpointPath = Join-Path $stateRoot 'endpoint.txt'
-Remove-Item -LiteralPath $endpointPath -ErrorAction SilentlyContinue
 try {
     $gatewayArgs = @('-m','uvicorn','tronclass.gateway:create_gateway','--factory',
         '--host','127.0.0.1','--port','11435','--workers','1','--no-access-log',
@@ -82,35 +81,13 @@ try {
     if (@($bound | Where-Object { -not [Net.IPAddress]::IsLoopback($_.Address) }).Count) {
         throw 'Gateway is not restricted to loopback.'
     }
-    if (-not $LocalOnly) {
-        if (-not $CloudflaredPath) {
-            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-            $CloudflaredPath = (Get-Command cloudflared.exe -ErrorAction Stop).Source
-        }
-        $tunnel = Start-Process -FilePath $CloudflaredPath -ArgumentList @('tunnel','--no-autoupdate','--protocol','http2','--url','http://127.0.0.1:11435') -WorkingDirectory $stateRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $stateRoot 'tunnel.out.log') -RedirectStandardError (Join-Path $stateRoot 'tunnel.err.log') -PassThru
-        $children += $tunnel
-        $found = $false
-        for ($attempt = 0; $attempt -lt 60; $attempt++) {
-            $tunnelLog = Get-Content -LiteralPath (Join-Path $stateRoot 'tunnel.err.log') -Raw -ErrorAction SilentlyContinue
-            if ([string]::IsNullOrEmpty($tunnelLog)) { $tunnelLog = ' ' }
-            $match = [regex]::Match($tunnelLog, 'https://[a-z0-9-]+\.trycloudflare\.com')
-            if ($match.Success) {
-                [IO.File]::WriteAllText($endpointPath, $match.Value + '/v1')
-                $found = $true
-                break
-            }
-            Start-Sleep -Milliseconds 500
-        }
-        if (-not $found) { throw 'Tunnel URL not ready; see private tunnel.err.log.' }
-    }
     $children | ForEach-Object { @{Id=$_.Id; StartTimeUtcTicks=$_.StartTime.ToUniversalTime().Ticks} } |
         ConvertTo-Json | Set-Content -LiteralPath $pidPath -Encoding utf8
     Write-Output ('API started. Shared request rate: ' + $RequestsPerMinute + '/minute.')
     Write-Output ('Connection details are in the private folder: ' + $stateRoot)
-    if ($LocalOnly) { Write-Output 'Local-only verification mode; no tunnel was created.' }
 } catch {
     foreach ($child in $children) { Stop-Process -Id $child.Id -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $pidPath,$endpointPath -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $pidPath -ErrorAction SilentlyContinue
     throw
 } finally {
     Remove-Item Env:TRONCLASS_API_KEY_FILE,Env:TRONCLASS_API_RPM -ErrorAction SilentlyContinue
