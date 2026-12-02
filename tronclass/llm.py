@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies, proxy_bypass
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, getproxies, proxy_bypass
 
 from tronclass.config import Settings, cloudflare_token, is_wireguard_gateway
 from tronclass.export_privacy import redact_connection
@@ -116,7 +116,11 @@ class HttpModelClient:
             method="GET" if payload is None else "POST",
         )
         try:
-            with build_opener(NoRedirect()).open(request, timeout=timeout or self.settings.timeout_seconds) as response:
+            handlers = [NoRedirect()]
+            if is_wireguard_gateway(base):
+                # The VPN-only HTTP exception must never send credentials to a proxy.
+                handlers.insert(0, ProxyHandler({}))
+            with build_opener(*handlers).open(request, timeout=timeout or self.settings.timeout_seconds) as response:
                 body = json.load(response)
         except HTTPError as exc:
             # Do not echo request contents or a potentially sensitive server body.
