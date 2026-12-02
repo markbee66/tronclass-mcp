@@ -2,7 +2,12 @@
 import errno
 import io
 import json
+import os
 import re
+import socket
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
 from urllib.parse import urlparse
 
@@ -16,6 +21,80 @@ from tronclass.llm import ModelError, OllamaClient, connection_hint, validate_ol
 
 
 WIREGUARD_URL = "http://10.213.47.1:8080/v1"
+
+
+@pytest.fixture
+def wireguard_server(model_server, monkeypatch):
+    url, state = model_server
+    connections = []
+    original_create_connection = socket.create_connection
+    destination = (urlparse(url).hostname, urlparse(url).port)
+    gateway = urlparse(WIREGUARD_URL)
+
+    def create_connection(address, *args, **kwargs):
+        connections.append(address)
+        if address == (gateway.hostname, gateway.port):
+            address = destination
+        # Even a broken bypass must never reach the real VPN or an external host.
+        assert address[0] == "127.0.0.1", "Unexpected non-loopback test connection"
+        return original_create_connection(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    return url, state, connections
+
+
+@pytest.fixture
+def fake_proxy():
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def respond(self):
+            requests.append((self.command, self.path, dict(self.headers)))
+            if self.command == "POST":
+                self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.dumps({"data": [{"id": "fixture-model"}], "model": "fixture-model",
+                               "choices": [{"message": {"content": "fake proxy answer"},
+                                            "finish_reason": "stop"}]}).encode()
+            self.send_response(502 if self.command == "CONNECT" else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = do_CONNECT = respond
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", requests
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.fixture(params=["environment", "windows"])
+def system_proxy(request, fake_proxy, monkeypatch):
+    proxy_url, requests = fake_proxy
+    for name in list(os.environ):
+        if name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
+    monkeypatch.delenv("REQUEST_METHOD", raising=False)
+    monkeypatch.setenv("HTTP_PROXY", proxy_url)
+    monkeypatch.setenv("HTTPS_PROXY", proxy_url)
+    if request.param == "environment":
+        getproxies = urllib.request.getproxies_environment
+    else:
+        # Stand in for Windows registry proxy discovery without reading user settings.
+        getproxies = lambda: {"http": proxy_url, "https": proxy_url}
+    monkeypatch.setattr(urllib.request, "getproxies", getproxies)
+    monkeypatch.setattr(llm, "getproxies", getproxies)
+    monkeypatch.setattr(urllib.request, "proxy_bypass", lambda host: False)
+    monkeypatch.setattr(llm, "proxy_bypass", lambda host: False)
+    return proxy_url, requests
 
 
 def test_wireguard_url_is_developer_controlled(monkeypatch):
@@ -145,17 +224,59 @@ def test_wireguard_preserves_api_key_format_and_url_key_rejections(key):
         validate_ollama_connection(WIREGUARD_URL, key)
 
 
-def test_wireguard_redirect_is_not_followed_or_forwarded(model_server, monkeypatch):
-    import urllib.request
-
-    url, state = model_server
+def test_wireguard_redirect_is_not_followed_or_forwarded(wireguard_server, monkeypatch):
+    _, state, connections = wireguard_server
     state["status"] = 302
-    original_build_opener = llm.build_opener
-    # Send the simulated VPN request through a loopback-only fake HTTP proxy.
-    monkeypatch.setattr(urllib.request, "proxy_bypass", lambda host: False)
-    monkeypatch.setattr(llm, "build_opener", lambda *handlers: original_build_opener(
-        urllib.request.ProxyHandler({"http": url.removesuffix("/v1")}), *handlers))
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
     with pytest.raises(ModelError, match="302.*重新導向"):
         OllamaClient(Settings(base_url=WIREGUARD_URL), api_key="fake-key").list_models()
-    assert state["requests"] == [(WIREGUARD_URL + "/models", None)]
+    assert state["requests"] == [("/v1/models", None)]
+    assert connections == [("10.213.47.1", 8080)]
     assert state["headers"][0]["Authorization"] == "Bearer fake-key"
+
+
+def test_wireguard_list_and_complete_bypass_all_system_proxies(wireguard_server, system_proxy):
+    _, state, connections = wireguard_server
+    _, proxy_requests = system_proxy
+    client = OllamaClient(Settings(base_url=WIREGUARD_URL, model="fixture-model"), api_key="fake-key")
+    assert client.list_models() == ["fixture-model"]
+    result = client.complete([{"role": "user", "content": "fixture question"}])
+    assert proxy_requests == []
+    assert result.text == "測試回答"
+    assert [path for path, _ in state["requests"]] == ["/v1/models", "/v1/chat/completions"]
+    assert connections == [("10.213.47.1", 8080)] * 2
+    assert all(headers["Authorization"] == "Bearer fake-key" for headers in state["headers"])
+    assert state["requests"][-1][1]["stream"] is False
+
+
+def test_https_remote_still_uses_system_proxy(wireguard_server, system_proxy):
+    _, state, _ = wireguard_server
+    proxy_url, proxy_requests = system_proxy
+    client = OllamaClient(Settings(base_url="https://remote-fixture.invalid/v1"), api_key="fake-key")
+    # The fake proxy rejects CONNECT before TLS; no external HTTPS server is contacted.
+    with pytest.raises(ModelError, match="代理") as error:
+        client.list_models()
+    assert [(method, path) for method, path, _ in proxy_requests] == [("CONNECT", "remote-fixture.invalid:443")]
+    assert state["requests"] == []
+    assert all(value not in str(error.value) for value in ("remote-fixture.invalid", "fake-key", proxy_url))
+
+
+def test_localhost_keeps_system_proxy_behavior(wireguard_server, system_proxy):
+    url, state, _ = wireguard_server
+    _, proxy_requests = system_proxy
+    assert OllamaClient(Settings(base_url=url), api_key="fake-key").list_models() == ["fixture-model"]
+    assert [(method, path) for method, path, _ in proxy_requests] == [("GET", url + "/models")]
+    assert proxy_requests[0][2]["Authorization"] == "Bearer fake-key"
+    assert state["requests"] == []
+
+
+def test_cloudflare_keeps_system_proxy_behavior(wireguard_server, system_proxy, monkeypatch):
+    _, state, _ = wireguard_server
+    proxy_url, proxy_requests = system_proxy
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "fake-cloudflare-key")
+    client = llm.CloudflareClaudeClient(Settings(provider="cloudflare", model="anthropic/fixture"))
+    with pytest.raises(ModelError, match="無法連線 Cloudflare") as error:
+        client.check_credentials()
+    assert [(method, path) for method, path, _ in proxy_requests] == [("CONNECT", "api.cloudflare.com:443")]
+    assert state["requests"] == []
+    assert all(value not in str(error.value) for value in ("api.cloudflare.com", "fake-cloudflare-key", proxy_url))

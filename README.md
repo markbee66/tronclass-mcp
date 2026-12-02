@@ -124,7 +124,7 @@ New-NetFirewallRule -DisplayName "TronClass API from VPN" -Direction Inbound -Ac
 | 症狀 | 處理方式 |
 |---|---|
 | VPN 未連線／無法連線 Ollama | 先確認 WireGuard 已啟用、有近期握手，且個人設定檔包含到 `10.213.47.1` 的路由；無握手時請負責人檢查 `<伺服器公開 IP>:51820`、UDP 51820 與 peer 設定，不要停用 VPN 後直接連公開 IP |
-| VPN 已連線但 TCP 8080 不通 | 負責人確認 WireGuard 介面、portproxy 的 VPN 監聽位址與 loopback 轉送目的地、限 VPN 網段的 Windows 防火牆規則，以及閘道是否啟動；若 Python 使用系統代理，讓此 VPN 位址直接連線 |
+| VPN 已連線但 TCP 8080 不通 | 負責人確認 WireGuard 介面、portproxy 的 VPN 監聽位址與 loopback 轉送目的地、限 VPN 網段的 Windows 防火牆規則，以及閘道是否啟動；程式會自動對指定 WireGuard 位址略過所有代理，依作業系統路由直接連線 |
 | HTTP 401 | 已到達閘道但金鑰缺少或錯誤；介面更新 API key 欄位，CLI 確認 `OLLAMA_API_KEY`；換金鑰後重新取得，不要在錯誤回報貼金鑰 |
 | HTTP 429 | 按 `Retry-After` 等待；模型清單也計入次數，大量測試由負責人調高頻率，client 不自動重試 |
 | HTTP 404 | 確認網址含 `/v1`、固定模型存在、路徑屬於允許的 API |
