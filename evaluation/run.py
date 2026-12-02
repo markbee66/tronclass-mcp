@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tronclass.config import ROOT, Settings
+from tronclass.assistant import prompt_fingerprint
 from tronclass.contracts import AnswerRequest
 from tronclass.database import CourseRepository, DataError, serialize_snapshot
 from tronclass.factory import create_backend
@@ -116,7 +117,7 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Run the same System 1 entrypoint as Streamlit.")
+    parser = argparse.ArgumentParser(description="Run the same question-answering entrypoint as Streamlit.")
     parser.add_argument("--cases", type=Path, default=ROOT / "evaluation" / "cases.example.json")
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--output", type=Path)
@@ -131,17 +132,20 @@ def main(argv=None):
         cases = load_cases(args.cases)
         hashes = {
             "context_sha256": sha256(serialize_snapshot(CourseRepository(settings.db_path).snapshot(settings.student_id))),
-            "prompt_sha256": sha256(settings.prompt_path.read_text(encoding="utf-8")),
+            "prompt_sha256": prompt_fingerprint(settings),
         }
         if args.dry_run:
             print(json.dumps({"cases": len(cases), "repeat": args.repeat,
                               "calls": len(cases) * args.repeat,
-                              "model_calls": sum(not is_pure_greeting(c["question"], c.get("history", []))
-                                                 for c in cases) * args.repeat, **hashes}, ensure_ascii=False, indent=2))
+                              "model_calls": None,
+                              "model_calls_min": sum(not is_pure_greeting(c["question"], c.get("history", []))
+                                                     for c in cases) * args.repeat,
+                              "model_calls_max": sum(not is_pure_greeting(c["question"], c.get("history", []))
+                                                     for c in cases) * args.repeat * 2, **hashes}, ensure_ascii=False, indent=2))
             return 0
         if not settings.model:
             raise ValueError("請先設定 OLLAMA_MODEL 或 CLOUDFLARE_MODEL，指定所選服務的模型名稱。")
-        output = args.output or ROOT / "results" / f"system1_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}_{uuid4().hex[:8]}.jsonl"
+        output = args.output or ROOT / "results" / f"assistant_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}_{uuid4().hex[:8]}.jsonl"
         failures = run_cases(create_backend(settings), settings, cases, args.repeat, output, hashes)
         print(f"Saved: {output}\nSaved: {output.with_suffix('.csv')}\nExecution errors: {failures}")
         return 1 if failures else 0

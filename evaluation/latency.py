@@ -111,7 +111,7 @@ def measure_native(backend, settings, request, started):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Compare System 1 latency by scenario and thinking mode.")
+    parser = argparse.ArgumentParser(description="Compare assistant latency by scenario and thinking mode.")
     parser.add_argument("--thinking", nargs="+", choices=THINKING_MODES, default=["default"])
     parser.add_argument("--scenarios", nargs="+", choices=list(SCENARIOS), default=list(SCENARIOS))
     parser.add_argument("--repeat", type=int, default=1)
@@ -132,7 +132,7 @@ def main(argv=None):
         parser.exit(2, f"設定錯誤：{exc}\n")
     for mode in args.thinking:
         settings = replace(base, thinking=mode)
-        backend = create_backend(settings)
+        backend = create_backend(settings, name="system1") if args.native else create_backend(settings)
         for repetition in range(1, args.repeat + 1):
             for scenario in args.scenarios:
                 row = measure(backend, settings, scenario, args.native)

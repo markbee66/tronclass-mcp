@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import streamlit as st
 
 from tronclass import config
+from tronclass.assistant import prompt_fingerprint
 from tronclass.config import Settings
 from tronclass.contracts import AnswerRequest
 from tronclass.database import CourseRepository, DataError, serialize_snapshot
@@ -131,7 +132,6 @@ def choose_model():
 
 def main():
     st.title("📚 TronClass 課業助理")
-    st.caption("System 1 · 單一模型讀取模擬課程資料，協助查詢跨課程資訊。")
     with st.sidebar:
         st.header("模型設定")
         providers = {"ollama": "Ollama", "cloudflare": "Cloudflare → Claude"}
@@ -224,7 +224,7 @@ def main():
         settings = replace(defaults, base_url=settings_url, model=model.strip(),
                            temperature=temperature, max_tokens=max_tokens, thinking=thinking, reference_time=reference_time.strip())
         snapshot = CourseRepository(settings.db_path).snapshot(settings.student_id)
-        prompt_hash = sha256(settings.prompt_path.read_text(encoding="utf-8"))
+        prompt_hash = prompt_fingerprint(settings)
     except (DataError, ValueError, OSError) as exc:
         st.error(str(exc))
         st.stop()
@@ -274,7 +274,6 @@ def main():
     with data_tab:
         render_data(snapshot)
     with chat_tab:
-        st.info("此為 System 1 原型，回答尚未經驗證 agent 查證。")
         if connection_error or not settings.model or not settings.base_url:
             st.warning(connection_error or "請完成模型設定；Cloudflare 需設定帳戶 ID，Ollama 需指定已安裝模型。資料查詢可直接使用。")
         for message in st.session_state.messages:

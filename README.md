@@ -1,8 +1,8 @@
 # TronClass 課業助理：Streamlit + SQLite + Ollama / Cloudflare Claude
 
-依《期中報告討論整理：AI 語言模型系統整合》建立的 System 1 基礎程式。聊天頁與自動測試共用 `answer()`，從 SQLite 讀出目前學生可見的完整資料，再交給單一模型；唯一例外是對話開頭的純寒暄，直接回覆固定招呼（見「回應延遲」）。公告改期、作業欄位未更新、討論區非官方資訊等情境原樣保留，供測試觀察模型表現。
+課業助理的聊天頁與批次測試共用 `answer()`。模型先根據問題及對話歷史選擇資料類別與課程範圍，Python 從 SQLite 讀出相應的學生可見紀錄，再交給同一個模型回答。公告改期、作業欄位未更新、討論區非官方資訊等情境原樣保留。
 
-期中維持「單一 LLM + 基本 prompt + 資料」，尚未加入 MCP、RAG、Coordinator、驗證 agent 或自動更正答案。這些模組可於期末接入既有介面。
+直接在聊天欄提問即可。資料目錄包含課程、教師、大綱、作業、公告、教材與附件、繳交紀錄、測驗、點名、配分、成績、討論區、學期與停課日。一般說明或需要澄清的問題可直接回覆，使用課程資料的問題會先查詢再回答。
 
 ## 本次交付與 Ollama 接手
 
@@ -17,7 +17,7 @@ $env:OLLAMA_MODEL = "填入 ollama list 顯示的完整名稱"
 .venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-模型 HTTP 串接集中在 `tronclass/llm.py`，System 1 流程及基本 prompt 分別在 `tronclass/system1.py`、`prompts/system1.txt`；前端透過 `tronclass/factory.py` 呼叫共用契約。正式 AI 測試題尚需由目前 3 題示例擴充至 15–20 題，每題重複 5–10 次，並人工整理 Verification Log。
+模型 HTTP 串接集中在 `tronclass/llm.py`，問答流程在 `tronclass/assistant.py`，基本回答指示在 `prompts/system1.txt`。前端透過 `tronclass/factory.py` 呼叫共用契約。正式 AI 測試題尚需由目前 3 題示例擴充至 15–20 題，每題重複 5–10 次，並人工整理 Verification Log。
 
 ## 共用學校虛擬機的 Ollama API
 
@@ -127,7 +127,7 @@ New-NetFirewallRule -Name "TronClass-API-VPN-8080" -DisplayName "TronClass API f
 
 ## Cloudflare → Claude
 
-介面左側可切換 **Cloudflare → Claude** 與 **Ollama**（本機或遠端），不需改動 System 1、SQLite 或測試題。Cloudflare 使用帳戶 REST API 的 Anthropic Messages 格式，預設模型為 `anthropic/claude-haiku-4.5`。底層 adapter 會把共用 messages 中的 system 訊息移到 Anthropic 的 `system` 欄位，其餘對話順序保持一致。
+介面左側可切換 **Cloudflare → Claude** 與 **Ollama**（本機或遠端），共用相同的資料選擇與問答流程。Cloudflare 使用帳戶 REST API 的 Anthropic Messages 格式，預設模型為 `anthropic/claude-haiku-4.5`。底層 adapter 會把共用 messages 中的 system 訊息移到 Anthropic 的 `system` 欄位，其餘對話順序保持一致。
 
 將 `.streamlit/secrets.example.toml` 複製為 `.streamlit/secrets.toml`，只在本機填入帳戶 ID 與 token。該檔已被 Git 忽略；金鑰不放在 `Settings`、模型 metadata 或匯出紀錄中。環境變數可覆寫同名設定，程式不會自動讀取上層 `.env`。
 
@@ -168,7 +168,7 @@ python -m venv .venv
 
 ### Ollama context window
 
-學生可見資料約 4 萬字元，並非 token 數；還需加上 prompt、歷史訊息及輸出空間。請依模型 tokenizer、支援長度與硬體設定足夠的 context，確認服務實際載入的 context，避免把輸入截斷造成的故障誤當模型推理錯誤。
+學生可見資料總量約 4 萬字元，單次回答依模型選擇的範圍提供資料。還需加上 prompt、歷史訊息及輸出空間。請依模型 tokenizer、支援長度與硬體設定足夠的 context，確認服務實際載入的 context。
 
 Ollama 的 OpenAI 相容介面無法在單次請求指定 context size，官方建議建立含 `num_ctx` 的 Modelfile。請把 `Modelfile.example` 的 `FROM` 改為團隊選定的已安裝模型；`32768` 是設定範例，仍需確認對所選模型足夠。[Ollama 官方說明](https://docs.ollama.com/api/openai-compatibility#setting-the-local-context-size)
 
@@ -201,13 +201,13 @@ Cloudflare Claude 仍需要正整數 `max_tokens`，預設 2048，不接受 0。
 
 ### 回應延遲：寒暄快速回覆、思考模式與測量
 
-**寒暄快速回覆。** 對話第一句且整句只由固定寒暄詞組成（例如「你好」「嗨」「hello」「早安」，可夾標點或空白）時，System 1 直接回覆固定招呼，不讀取課程資料、不呼叫模型。判斷是 `tronclass/system1.py` 的 `GREETINGS` 固定詞集比對，不另外請模型分類。以下仍走原本完整流程：
+**寒暄快速回覆。** 對話第一句且整句只由固定寒暄詞組成（例如「你好」「嗨」「hello」「早安」，可夾標點或空白）時，回答流程直接回覆固定招呼。判斷沿用 `tronclass/system1.py` 的 `GREETINGS` 固定詞集比對。以下會交給模型判斷資料需求：
 
 - 「你好，幫我算各科成績」「hello, 作業三何時截止？」等混合需求。
 - 「你好嗎」「你好像算錯了」等只是包含「你好」的句子。
 - 已有對話歷史時的任何訊息（可能指涉前文）。
 
-快速回覆的紀錄為 `route=greeting`、`model_called=false`，`usage`、`finish_reason`、模型往返時間皆為 null，不填虛構的 token 用量。其他問題的資料範圍、可查課程、模型與輸出長度設定都不變。
+快速回覆的紀錄為 `route=greeting`、`model_called=false`，`usage`、`finish_reason`、模型往返時間皆為 null。
 
 **思考模式（Ollama）。** 左側「思考模式」可選「模型預設／關閉／開啟」；CLI 用 `OLLAMA_THINKING=default|off|on`，空白為 `default`。
 
@@ -223,7 +223,7 @@ Cloudflare Claude 仍需要正整數 `max_tokens`，預設 2048，不接受 0。
 
 **測量欄位。** 每次回答的 metadata 記錄：
 
-- `timing.preparation_seconds`：讀取 SQLite、組 prompt。
+- `timing.preparation_seconds`：讀取 SQLite、組 prompt。分階段的模型回應記在 metadata 的 `stages`。
 - `timing.model_request_seconds`：模型 HTTP 往返，包含網路／VPN、排隊、模型載入、prompt 處理、思考與生成；client 無法再細分，**不等於思考時間**。
 - `timing.total_seconds`，以及服務實際回傳的 `usage`、`finish_reason`、`reasoning_characters`。
 
@@ -236,9 +236,9 @@ $env:OLLAMA_MODEL = "tronclass-system1:latest"
 .venv\Scripts\python.exe -m evaluation.latency --thinking default off --repeat 2
 ```
 
-依序比較寒暄、單科查詢、跨課程計算、多輪追問四種情境。每行 JSON 只含耗時、token 與字元數，不印網址、金鑰、回答或課程內容。遠端每次模型請求都計入每分鐘 30 次限制，請把 `--repeat` 設小。各情境共用課程資料前綴；模型仍載入時，後續請求可能沿用 Ollama 的 prompt 快取，第一個完整請求通常較慢。請重複數次，並比較相同位置的結果。
+依序比較寒暄、單科查詢、跨課程計算、多輪追問四種情境。每行 JSON 只含耗時、token 與字元數。查詢規劃及回答各使用一次模型請求，遠端每次請求都計入每分鐘 30 次限制，請把 `--repeat` 設小。`model_request_seconds` 為各階段的模型往返總和，token 用量只加總服務實際回報的值。
 
-在執行 Ollama 的機器上連 localhost 時可加 `--native`：改以原生 `/api/chat` 送出相同 messages（取代而非另外加送 `/v1` 請求），讀取 `load_duration`、`prompt_eval_duration`、`eval_duration`（秒）等欄位，區分模型載入、prompt 處理與生成。此選項只允許 loopback；介面與閘道都不使用、也不開放原生路由。
+在執行 Ollama 的機器上連 localhost 時可加 `--native`，此診斷使用保留的 System 1 完整資料基準流程，透過原生 `/api/chat` 讀取 `load_duration`、`prompt_eval_duration`、`eval_duration`（秒）。它量測單次完整資料推論，可用來觀察模型載入、prompt 處理與生成。網站的資料選擇流程請使用預設的 `/v1` 測量。
 
 **虛擬機負責人確認步驟。** 以下設定只在執行 Ollama 的虛擬機上有效；在組員電腦或 Streamlit 設定不代表已生效：
 
@@ -254,6 +254,7 @@ $env:OLLAMA_MODEL = "tronclass-system1:latest"
 | Streamlit 介面 | `app.py` | 顯示、設定、對話狀態、匯出；推理／驗證流程留在後端 |
 | SQLite 資料層 | `tronclass/database.py` | `CourseRepository.snapshot(student_id)`；未來可供 MCP Server 重用 |
 | System 1 | `tronclass/system1.py`、`prompts/system1.txt` | `answer(AnswerRequest)`；基本 prompt 與完整可見資料 |
+| 網站問答 | `tronclass/assistant.py` | 依問題及歷史選擇資料類別、查詢後回答 |
 | 模型連線 | `tronclass/llm.py` | Ollama OpenAI 相容 API、Cloudflare Anthropic Messages API；共用 `Completion` |
 | 後端契約 | `tronclass/contracts.py` | `AnswerRequest` / `AnswerResult` / `AssistantBackend` |
 | 後端組裝 | `tronclass/factory.py` | UI 與測試都從這裡取得 backend |
@@ -277,7 +278,13 @@ result = create_backend(settings).answer(AnswerRequest(
 print(result.answer)
 ```
 
-System 2 可新增獨立 Coordinator，實作 `AssistantBackend.answer()` 後調整 factory；不要在 `app.py` 加 MCP 呼叫或驗證迴圈。`AnswerResult` 已預留 `tool_calls`、`sources`、`verification`，前端能顯示這些欄位。System 1 預設為空、未驗證，不會把模型自行聲稱的來源當成程式驗證結果。
+### 在網頁提問與追問
+
+在聊天欄問「資料結構作業三什麼時候截止？」，接著在同一段對話問「那可以晚交嗎？」。範例資料中的 `A04` 更正公告記載截止日為 2026 年 11 月 13 日中午 12:00，逾時系統會自動關閉。也可查詢各科成績、教材內容或缺交紀錄，由模型選擇所需資料。
+
+`tronclass/assistant.py` 把課程清單、資料目錄和完整對話交給模型。模型用 JSON 選擇資料類別及課程範圍，Python 執行查詢，再由模型根據結果回答。工具會傳回所選範圍的完整紀錄，資料目錄包含全部 19 種學生可見資料類別。「來源與工具紀錄」列出實際查到的紀錄，回答本身仍待獨立核對。批次 `--dry-run` 會列出可能使用的模型請求次數範圍，實際次數取決於模型是否需要查詢資料。
+
+查詢規劃請求會附上 JSON Schema，列出可用資料類別及目前學生可查的課程編號。Ollama 使用 `/v1/chat/completions` 的 `response_format.json_schema.schema`，Cloudflare Claude 使用 Messages API 的 `output_config.format`。服務需支援相應的結構化輸出參數。若服務回傳 HTTP 400，介面會提示確認支援情況與模型設定。程式也可解析 JSON 前後夾帶說明文字的單一完整計畫，解析後再檢查工具與課程範圍。[Ollama 官方說明](https://docs.ollama.com/capabilities/structured-outputs)、[Claude 官方說明](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
 
 ## 設定
 
@@ -328,7 +335,7 @@ $env:OLLAMA_MODEL = "你們固定的模型名稱"
 - 問題、預期答案、題型、人工判分標準、實際回答。
 - 時間、耗時、provider、請求／回傳模型名稱、temperature、實際適用的 seed、輸出上限、連線類型（不含真實 API 網址）、情境時間。
 - 可見資料、prompt、完整 messages 的 SHA-256，以及服務回傳的 token usage／finish reason。
-- 路徑（`greeting`／`full`）、是否呼叫模型、思考模式、資料準備與模型往返秒數；寒暄題不呼叫模型，dry-run 另列 `model_calls`。
+- 路徑（`greeting`／`direct`／`tools`）、是否呼叫模型、分階段回應及實際請求次數、思考模式、資料準備與模型往返秒數。dry-run 將未知的 `model_calls` 記為 null，並列出 `model_calls_min`、`model_calls_max`。
 - 執行錯誤、人工正誤欄位及備註。連線錯誤記為 error，**不算 AI 回答錯誤**。
 
 CSV 的 `human_correct`、`review_notes` 供整理 Verification Log；目前不做關鍵字自動判分，也不把 HTTP 成功當正確。請先人工標記有效回答，再以相同題目和標準比較 System 1 / System 2。

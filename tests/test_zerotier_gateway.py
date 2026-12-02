@@ -172,7 +172,7 @@ def test_zerotier_connection_failures_suggest_vpn_without_leaking_details(monkey
     assert "private-proxy" not in str(error.value)
 
 
-def test_remote_ui_uses_zerotier_for_check_and_chat_without_extra_requests(monkeypatch):
+def test_remote_ui_uses_zerotier_for_planning_and_answering(monkeypatch):
     from tests.test_remote_ui import remote_app, widget
 
     requests = []
@@ -183,8 +183,12 @@ def test_remote_ui_uses_zerotier_for_check_and_chat_without_extra_requests(monke
             if request.data is None:
                 body = {"data": [{"id": config.REMOTE_OLLAMA_MODEL}]}
             else:
+                payload = json.loads(request.data)
+                content = "fixture answer"
+                if "查詢規劃器" in payload["messages"][0]["content"]:
+                    content = json.dumps({"calls": [{"tool": "courses", "course_id": None}], "reply": ""})
                 body = {"model": config.REMOTE_OLLAMA_MODEL,
-                        "choices": [{"message": {"content": "fixture answer"}, "finish_reason": "stop"}]}
+                        "choices": [{"message": {"content": content}, "finish_reason": "stop"}]}
             return io.BytesIO(json.dumps(body).encode())
 
     def build_opener(*handlers):
@@ -199,10 +203,14 @@ def test_remote_ui_uses_zerotier_for_check_and_chat_without_extra_requests(monke
     assert app.session_state["ollama_connected"]
     app.chat_input[0].set_value("課程有哪些？").run()
     assert not app.exception and not app.error
-    assert [request.full_url for request in requests] == [ZEROTIER_URL + "/models", ZEROTIER_URL + "/chat/completions"]
+    assert [request.full_url for request in requests] == [ZEROTIER_URL + "/models", ZEROTIER_URL + "/chat/completions",
+                                                        ZEROTIER_URL + "/chat/completions"]
     assert all(request.get_header("Authorization") == "Bearer fake-session-a" for request in requests)
-    payload = json.loads(requests[-1].data)
-    assert payload["model"] == config.REMOTE_OLLAMA_MODEL and payload["stream"] is False
+    for request in requests[1:]:
+        payload = json.loads(request.data)
+        assert payload["model"] == config.REMOTE_OLLAMA_MODEL and payload["stream"] is False
+    assert app.session_state["messages"][-1]["content"] == "fixture answer"
+    assert app.session_state["records"][-1]["result"]["tool_calls"] == [{"tool": "courses", "course_id": None}]
     exported = json.dumps(app.session_state["records"])
     assert "remote_zerotier" in exported and "10.152.227.98" not in exported and "fake-session-a" not in exported
 

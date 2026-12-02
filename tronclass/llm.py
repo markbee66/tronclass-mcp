@@ -124,6 +124,8 @@ class HttpModelClient:
                 body = json.load(response)
         except HTTPError as exc:
             # Do not echo request contents or a potentially sensitive server body.
+            if exc.code == 400 and payload and ("response_format" in payload or "output_config" in payload):
+                raise ModelError("模型服務拒絕查詢計畫請求（HTTP 400）。請確認服務支援 JSON Schema，並檢查模型設定。") from None
             if self.settings.provider == "cloudflare":
                 hints = {
                     401: "請確認 token 具有 Workers AI Read 權限及正確的帳戶範圍。",
@@ -185,7 +187,7 @@ class OllamaClient(HttpModelClient):
             raise ModelError("模型清單格式錯誤。")
         return sorted(self.redact(m["id"]) for m in models)
 
-    def complete(self, messages: list[dict[str, str]]) -> Completion:
+    def complete(self, messages: list[dict[str, str]], *, response_schema: dict | None = None) -> Completion:
         if not self.settings.model.strip():
             raise ModelError("請填入 ollama list 顯示的完整模型名稱。")
         payload = {
@@ -197,6 +199,11 @@ class OllamaClient(HttpModelClient):
         }
         if self.settings.max_tokens is not None:
             payload["max_tokens"] = self.settings.max_tokens
+        if response_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "course_query_plan", "strict": True, "schema": response_schema},
+            }
         effort = REASONING_EFFORT[self.settings.thinking]
         if effort is not None:
             payload["reasoning_effort"] = effort
@@ -246,7 +253,7 @@ class CloudflareClaudeClient(HttpModelClient):
             raise ModelError("Cloudflare 未確認 token 為 active。")
         return True
 
-    def complete(self, messages: list[dict[str, str]]) -> Completion:
+    def complete(self, messages: list[dict[str, str]], *, response_schema: dict | None = None) -> Completion:
         if not self.settings.model:
             raise ModelError("請填入 Cloudflare Claude 模型 ID。")
         system = []
@@ -267,6 +274,8 @@ class CloudflareClaudeClient(HttpModelClient):
         }
         if system:
             payload["system"] = "\n\n".join(system)
+        if response_schema is not None:
+            payload["output_config"] = {"format": {"type": "json_schema", "schema": response_schema}}
         # Anthropic does not support seed; do not pretend it was applied.
         body = self._request("/messages", payload, headers=self._headers())
         content = body.get("content")
