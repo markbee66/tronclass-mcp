@@ -12,17 +12,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SECRETS_PATH = ROOT / ".streamlit" / "secrets.toml"
 DEFAULT_CLOUDFLARE_MODEL = "anthropic/claude-haiku-4.5"
 REMOTE_OLLAMA_MODEL = "tronclass-system1:latest"
-WIREGUARD_GATEWAY_URL = "http://10.213.47.1:8080/v1"
+ZEROTIER_GATEWAY_URL = "http://10.152.227.98:8080/v1"
 # Ollama /v1/chat/completions thinking control. "default" sends nothing, so the
 # model's own setting applies; native /api/chat "think" is not used on /v1.
 THINKING_MODES = ("default", "off", "on")
 
 
-def is_wireguard_gateway(base_url):
+def is_zerotier_gateway(base_url):
     """Match only the developer-controlled VPN origin, never a user allowlist."""
     try:
         url = urlparse(base_url)
-        gateway = urlparse(WIREGUARD_GATEWAY_URL)
+        gateway = urlparse(ZEROTIER_GATEWAY_URL)
         return (url.scheme, url.hostname, url.port) == (gateway.scheme, gateway.hostname, gateway.port)
     except ValueError:
         return False
