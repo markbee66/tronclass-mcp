@@ -215,9 +215,9 @@ def test_ui_greeting_does_not_call_model_and_thinking_choice_reaches_backend(mon
         def __init__(self, settings):
             seen.append(settings.thinking)
 
-        def complete(self, messages):
+        def complete(self, messages, *, response_schema=None):
             calls.append(messages)
-            return Completion("完整流程回答", "fixture", {"finish_reason": "stop", "usage": None})
+            return Completion(json.dumps({"calls": [], "reply": "完整流程回答"}), "fixture", {"finish_reason": "stop", "usage": None})
 
     monkeypatch.setenv("OLLAMA_MODEL", "fixture")
     monkeypatch.setattr(tronclass.llm, "create_model_client", lambda settings, **kwargs: Client(settings))

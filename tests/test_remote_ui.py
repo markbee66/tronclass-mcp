@@ -15,6 +15,7 @@ def shared_remote_model(model_server):
     _, state = model_server
     state["models_body"] = {"data": [{"id": config.REMOTE_OLLAMA_MODEL}, {"id": "fixture-model"}]}
     state["body"]["model"] = config.REMOTE_OLLAMA_MODEL
+    state["body"]["choices"][0]["message"]["content"] = json.dumps({"calls": [], "reply": "測試回答"})
 
 
 def widget(app, kind, label):
@@ -206,7 +207,7 @@ def test_cloudflare_ui_check_and_chat_keep_original_adapter(model_server, monkey
         return original_request(self, path, payload, timeout, headers, base_url=url)
 
     monkeypatch.setattr(tronclass.llm.HttpModelClient, "_request", local_request)
-    state["body"] = {"model": "anthropic/fixture", "content": [{"type": "text", "text": "Claude 測試回答"}],
+    state["body"] = {"model": "anthropic/fixture", "content": [{"type": "text", "text": json.dumps({"calls": [], "reply": "Claude 測試回答"})}],
                      "stop_reason": "end_turn"}
     app = remote_app(url)
     app.selectbox(key="model_provider").select("cloudflare").run()
@@ -222,7 +223,7 @@ def test_cloudflare_ui_check_and_chat_keep_original_adapter(model_server, monkey
 
 def test_upstream_echo_is_removed_from_ui_download_records(model_server, caplog):
     url, state = model_server
-    state["body"]["choices"][0]["message"]["content"] = "answer fake-session-a " + url
+    state["body"]["choices"][0]["message"]["content"] = json.dumps({"calls": [], "reply": "answer fake-session-a " + url})
     state["body"]["usage"] = {"echo": "fake-session-a " + url}
     app = remote_app(url)
     widget(app, "button", "檢查連線").click().run()
@@ -241,7 +242,7 @@ def test_batch_results_hide_explicit_credentials_and_endpoint(model_server, tmp_
     from tronclass.llm import OllamaClient
     url, state = model_server
     key = "fake-batch-key"
-    state["body"]["choices"][0]["message"]["content"] = key + " " + url
+    state["body"]["choices"][0]["message"]["content"] = json.dumps({"calls": [], "reply": key + " " + url})
     settings = Settings(base_url=url, model="fixture-model")
     backend = create_backend(settings, client=OllamaClient(settings, api_key=key))
     target = tmp_path / "fixture.jsonl"
