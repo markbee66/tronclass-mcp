@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
-from tronclass import config
+from tronclass import config, connection_store
 from tronclass.assistant import prompt_fingerprint
 from tronclass.config import Settings
 from tronclass.contracts import AnswerRequest
@@ -117,10 +117,48 @@ def invalidate_connection():
     st.session_state.pop("ollama_model_choice", None)
 
 
+def remember_remote_connection():
+    try:
+        connection_store.save_connection(st.session_state.get("base_url_ollama_remote", ""),
+                                         st.session_state.get("remote_api_key", ""))
+        st.session_state.pop("connection_storage_error", None)
+    except connection_store.ConnectionStorageError as exc:
+        st.session_state.connection_storage_error = str(exc)
+
+
+def restore_remote_connection():
+    fields = ("base_url_ollama_remote", "remote_api_key")
+    has_inputs = any(field in st.session_state for field in fields)
+    if st.session_state.get("remote_connection_initialized") and has_inputs:
+        return
+    st.session_state.remote_connection_initialized = True
+    if any(st.session_state.get(field, "") for field in fields):
+        # Preserve and remember inputs from a session open before this update.
+        remember_remote_connection()
+        return
+    try:
+        saved = connection_store.load_connection()
+        if saved is not None:
+            for field, value in zip(fields, saved):
+                st.session_state[field] = value
+    except connection_store.ConnectionStorageError as exc:
+        st.session_state.connection_storage_error = str(exc)
+
+
+def change_remote_connection():
+    invalidate_connection()
+    remember_remote_connection()
+
+
 def clear_connection():
     invalidate_connection()
     for key in ("remote_api_key", "base_url_ollama_remote"):
         st.session_state[key] = ""
+    try:
+        connection_store.forget_connection()
+        st.session_state.pop("connection_storage_error", None)
+    except connection_store.ConnectionStorageError as exc:
+        st.session_state.connection_storage_error = str(exc)
 
 
 def choose_model():
@@ -150,15 +188,19 @@ def main():
                                 key="ollama_mode", on_change=invalidate_connection)
             remote = mode == "遠端 Ollama API"
             mode_key = "remote" if remote else "local"
+            if remote:
+                restore_remote_connection()
             st.button("清除連線／金鑰", on_click=clear_connection)
             base_url = st.text_input("API base URL", value="" if remote else defaults.base_url,
-                                    key=f"base_url_ollama_{mode_key}", on_change=invalidate_connection,
+                                    key=f"base_url_ollama_{mode_key}",
+                                    on_change=change_remote_connection if remote else invalidate_connection,
                                     placeholder="https://<目前入口>/v1", help="需包含 /v1；金鑰不可放在網址中。" +
                                     (f"先連線 ZeroTier，再填入 {config.ZEROTIER_GATEWAY_URL}；此固定 VPN 位址可用 HTTP。" if remote else ""))
             if remote:
                 api_key = st.text_input("API key", type="password", key="remote_api_key",
-                                        on_change=invalidate_connection,
-                                        help="只保留於目前 session；清除連線可移除金鑰。遠端請使用 HTTPS，指定 ZeroTier 閘道可在 VPN 內使用 HTTP。")
+                                        on_change=change_remote_connection,
+                                        help="使用目前 Windows 帳戶加密保存，下次開啟自動帶入。遠端請使用 HTTPS，指定 ZeroTier 閘道可在 VPN 內使用 HTTP。")
+                st.caption("網址與金鑰會自動記住；清除連線可刪除保存設定。")
                 model = config.REMOTE_OLLAMA_MODEL
                 st.markdown(f"模型名稱：`{model}`")
                 if st.session_state.get("remote_model_setting") != model:
@@ -172,6 +214,8 @@ def main():
                 st.selectbox("從模型清單選擇", ["手動輸入", *st.session_state.ollama_models],
                              key="ollama_model_choice", on_change=choose_model)
             check_connection = st.button("檢查連線")
+            if st.session_state.get("connection_storage_error"):
+                st.warning(st.session_state.connection_storage_error)
             if st.session_state.get("ollama_connected") and not check_connection:
                 st.success("模型服務已連線")
                 if not st.session_state.ollama_models:

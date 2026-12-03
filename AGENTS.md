@@ -1,7 +1,7 @@
 # Development guardrails
 
 - Never commit real credentials, temporary API entrypoints, local secret files, or machine-specific paths. Public examples must use placeholders and fake keys.
-- Streamlit Ollama credentials belong only to the current session. Inject them explicitly into a new client for checks and answers. Never mutate process environment variables or cache clients carrying credentials across sessions.
+- Streamlit remote Ollama inputs are remembered in the current Windows user's DPAPI-encrypted local store and restored into each new session. Never persist plaintext credentials. Clearing the connection also deletes the saved record. Inject the session's values explicitly into a new client for checks and answers. Never mutate process environment variables or cache clients carrying credentials across sessions.
 - Keep secrets out of public Settings, repr, logs, exception messages, downloads, and evaluation results. Preserve endpoint and local-path export redaction, including upstream responses that echo connection details.
 - Credential-bearing remote connections require HTTPS; literal localhost and loopback addresses may use HTTP. 唯一例外：tronclass/config.py 中開發者控制的 ZeroTier 閘道位址，可在 VPN 內使用 HTTP。 Reject URL credentials and never forward authorization through redirects.
 - Test with fake credentials and mock HTTP services only. Never read personal secrets or call real paid services from tests.

@@ -33,9 +33,11 @@ $env:OLLAMA_MODEL = "填入 ollama list 顯示的完整名稱"
 4. 在自己的專案資料夾**雙擊 `Start-App.bat`**。第一次會自動建立 `.venv` 並安裝套件，需要網路與 Python 3.11 以上；找不到 Python 時依啟動視窗提示安裝。介面只在自己的電腦提供，優先開啟 `http://localhost:8501`，連接埠被占用時會改用後續連接埠，以啟動視窗自動開啟的網址為準。使用時保持啟動視窗開啟。啟動器不讀取或設定金鑰；XAMPP 不負責啟動它。
 5. 頁面預設「模型服務」**Ollama**、「Ollama 連線方式」**遠端 Ollama API**，底層仍為 `provider=ollama`。Streamlit 預設不受 `LLM_PROVIDER` 或 `[app] provider` 影響；這些設定仍供 CLI／批次評估使用。
 6. 在 **API base URL** 填入 `http://10.152.227.98:8080/v1`，必須包含 `/v1`。此開發者指定的固定 ZeroTier VPN 位址可使用 HTTP 加金鑰；其他含金鑰的遠端連線仍須使用 HTTPS，localhost／loopback 可用 HTTP。網址不可包含帳密、金鑰、query string 或 fragment。
-7. 在遮蔽的 **API key** 欄位填入負責人私下提供的金鑰（公開示例：`fake-team-key-do-not-use`）。金鑰只留在目前 Streamlit session，不會存檔或修改全域環境變數；介面不會自動讀取 `OLLAMA_API_KEY`。
+7. 在遮蔽的 **API key** 欄位填入負責人私下提供的金鑰（公開示例：`fake-team-key-do-not-use`）。網址與金鑰變更後會自動記住，Windows 會使用目前帳戶加密保存，重新開啟頁面或程式時自動帶入。介面仍以 session 的輸入值建立 client，不讀取或修改 `OLLAMA_API_KEY`。
 8. **模型名稱** 唯讀顯示 `tronclass-system1:latest`，沒有遠端模型輸入框或選擇器。按 **檢查連線**，程式查詢 `/models` 並確認該模型存在；缺少就報錯，不會 fallback。畫面 rerun 不自動查模型清單。成功後再送出課程問題驗證推論；模型清單成功不代表已驗證問答。
-9. 請求仍由 Python 後端發送，保持 `stream=false`。更改網址、金鑰或連線方式會清除連線確認、模型清單與原對話，須重新檢查。使用完按 **清除連線／金鑰**；session 結束後需重新輸入。本機 Ollama 的模型輸入／選擇器及 **Cloudflare → Claude** 功能保留。
+9. 請求仍由 Python 後端發送，保持 `stream=false`。更改網址、金鑰或連線方式會清除連線確認、模型清單與原對話，須重新檢查。按 **清除連線／金鑰** 會同時刪除已保存的連線設定。下次開啟會帶入記住的值，仍需按 **檢查連線** 確認服務。本機 Ollama 的模型輸入／選擇器及 **Cloudflare → Claude** 功能保留。
+
+Windows 的保存位置是 `%LOCALAPPDATA%\TronClassAssistant\remote-connection.dpapi`，網址與金鑰一起透過 DPAPI 加密，檔案位於專案外。同一 Windows 帳戶下執行的程式仍可能解密取用。保存或還原失敗會顯示提示，當次手動連線與資料查詢仍可使用。此自動記憶功能使用 Windows 帳戶加密，其他作業系統保留手動輸入方式。
 
 遠端模型的唯一執行設定來源是 `tronclass/config.py` 的 `REMOTE_OLLAMA_MODEL`，不受環境變數或舊 session 模型欄位覆寫。一般組員只需設定網址與金鑰；開發者變更常數後重新啟動 Streamlit。CLI／本機 Ollama 仍可使用 `OLLAMA_MODEL`，API 閘道不新增模型限制。
 
@@ -55,7 +57,7 @@ $apiCredential = Get-Credential -UserName "api" -Message "請在密碼欄貼上�
 $env:OLLAMA_API_KEY = $apiCredential.GetNetworkCredential().Password
 ```
 
-後續批次命令請參考下方「批次 AI 測試」。CLI 會為模型清單與問答加入 Bearer header；憑證不進入 `Settings`、模型 metadata 或匯出紀錄。Streamlit 使用 session 密碼欄，不會讀取 CLI 的金鑰。本機無驗證的 Ollama 不需要金鑰。
+後續批次命令請參考下方「批次 AI 測試」。CLI 會為模型清單與問答加入 Bearer header；憑證不進入 `Settings`、模型 metadata 或匯出紀錄。Streamlit 使用密碼欄與 Windows 加密本機記憶，將值還原到目前 session，不會讀取 CLI 的金鑰。本機無驗證的 Ollama 不需要金鑰。
 
 ZeroTier 提供私人網路，模型仍在 VM 上執行；下方 **Cloudflare → Claude** 是獨立的雲端模型服務，憑證與計費都不同。
 
@@ -297,7 +299,7 @@ print(result.answer)
 | `LLM_PROVIDER` | `ollama`，可由本機 `[app] provider` 選為 `cloudflare`；用於 CLI／批次評估，Streamlit 介面固定以遠端 Ollama 開啟 |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` |
 | `OLLAMA_MODEL` | 空白，需填已安裝的完整名稱 |
-| `OLLAMA_API_KEY` | CLI／批次使用，遠端閘道有金鑰保護時必填，不匯出；Streamlit 改用 session 密碼欄位 |
+| `OLLAMA_API_KEY` | CLI／批次使用，遠端閘道有金鑰保護時必填，不匯出；Streamlit 使用密碼欄位與 Windows 加密本機記憶 |
 | `CLOUDFLARE_ACCOUNT_ID` | 空白，使用 Cloudflare 時必填 |
 | `CLOUDFLARE_API_TOKEN` | 只從本機設定或環境讀取，不匯出 |
 | `CLOUDFLARE_MODEL` | `anthropic/claude-haiku-4.5` |
@@ -348,11 +350,11 @@ CSV 的 `human_correct`、`review_notes` 供整理 Verification Log；目前不�
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-使用原始 SQLite fixture、Streamlit AppTest、本機模擬 HTTP 模型服務，不需要下載模型。測試隔離本機設定與環境中的 Ollama／Cloudflare 憑證，僅使用假金鑰與假服務，涵蓋 session 隔離、設定切換及匯出防洩漏。這些測試驗證程式整合，實際模型推理與錯誤率需另行執行上方 AI 測試。
+使用原始 SQLite fixture、Streamlit AppTest、本機模擬 HTTP 模型服務，不需要下載模型。測試隔離本機加密保存檔、設定與環境中的 Ollama／Cloudflare 憑證，僅使用假金鑰與假服務，涵蓋加密保存與跨程序還原、清除設定、session 隔離、設定切換及匯出防洩漏。這些測試驗證程式整合，實際模型推理與錯誤率需另行執行上方 AI 測試。
 
 ## 範例資料
 
-`sample_data/` 由原 repository 的 `tronclass-ai-assistant-data-github.zip` 解出，保留原始 README、JSON／Markdown、附件、建庫程式，沒有修改課程內容。
+`sample_data/` 由最初的 `tronclass-ai-assistant-data-github.zip` 解出，完整資料已直接收錄於此資料夾，包含原始 README、JSON／Markdown、附件與建庫程式。
 
 SQLite 連線使用 `mode=ro`、參數化查詢。課程依 mock schema 的 `student_course_grades` 對應；個人紀錄限目前學生、教材限 `visibility='student'`、未公布的分數與評語不送入 UI 或模型。原始教師資料保留作為 fixture，但不包含在學生匯出中。
 
