@@ -15,6 +15,8 @@ from tronclass.factory import create_backend
 from tronclass.fingerprints import sha256
 from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
+from tronclass.mcp_bridge import call_mcp
+from tronclass.planner_ui import render_planner
 
 st.set_page_config(page_title="TronClass 課業助理", page_icon="📚", layout="wide")
 
@@ -300,12 +302,13 @@ def main():
         settings = replace(defaults, base_url=settings_url, model=model.strip(),
                            temperature=temperature, max_tokens=max_tokens, thinking=thinking, reference_time=reference_time.strip())
         snapshot = CourseRepository(settings.db_path).snapshot(settings.student_id)
+        planner_state, mcp_metadata = call_mcp(settings, "planning_state")
         prompt_hash = prompt_fingerprint(settings)
-    except (DataError, ValueError, OSError) as exc:
+    except (DataError, ModelError, ValueError, OSError) as exc:
         st.error(str(exc))
         st.stop()
 
-    context_hash = sha256(serialize_snapshot(snapshot))
+    context_hash = sha256(serialize_snapshot({"courses": snapshot, "planner": planner_state}))
     scope = (str(settings), context_hash, prompt_hash, st.session_state.get("connection_revision", 0))
     if st.session_state.get("conversation_scope") != scope:
         st.session_state.conversation_scope = scope
@@ -334,6 +337,7 @@ def main():
                 st.error(str(exc))
         st.divider()
         st.success("SQLite 已連線")
+        st.caption(f"本機 MCP 已連線 · {mcp_metadata['protocol_version']}")
         st.write(snapshot["student"]["name"])
         st.caption(f"{settings.student_id} · 所有資料皆為虛構")
         if st.button("清除對話"):
@@ -346,7 +350,9 @@ def main():
     for column, title, section in zip(columns, ["課程", "公告", "作業"], ["courses", "announcements", "assignments"]):
         column.metric(title, len(snapshot[section]))
 
-    chat_tab, data_tab = st.tabs(["課業問答", "資料查詢"])
+    chat_tab, data_tab, planner_tab = st.tabs(["課業問答", "資料查詢", "待辦與時段"])
+    with planner_tab:
+        render_planner(settings, planner_state)
     with data_tab:
         render_data(snapshot)
     with chat_tab:
@@ -366,6 +372,8 @@ def main():
             if latest["sources"] or latest["tool_calls"]:
                 with st.expander("來源與工具紀錄"):
                     st.json({"sources": latest["sources"], "tool_calls": latest["tool_calls"]})
+                    if meta.get("mcp"):
+                        st.json(meta["mcp"])
             st.download_button(
                 "下載對話與執行紀錄（JSON）",
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),

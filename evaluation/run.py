@@ -17,6 +17,7 @@ from tronclass.factory import create_backend
 from tronclass.fingerprints import sha256
 from tronclass.export_privacy import connection_label, export_settings
 from tronclass.llm import ModelError
+from tronclass.mcp_bridge import call_mcp
 from tronclass.system1 import is_pure_greeting
 
 
@@ -130,8 +131,10 @@ def main(argv=None):
     try:
         settings = Settings.from_env()
         cases = load_cases(args.cases)
+        planner, _ = call_mcp(settings, "planning_state")
         hashes = {
-            "context_sha256": sha256(serialize_snapshot(CourseRepository(settings.db_path).snapshot(settings.student_id))),
+            "context_sha256": sha256(serialize_snapshot({
+                "courses": CourseRepository(settings.db_path).snapshot(settings.student_id), "planner": planner})),
             "prompt_sha256": prompt_fingerprint(settings),
         }
         if args.dry_run:
@@ -149,7 +152,7 @@ def main(argv=None):
         failures = run_cases(create_backend(settings), settings, cases, args.repeat, output, hashes)
         print(f"Saved: {output}\nSaved: {output.with_suffix('.csv')}\nExecution errors: {failures}")
         return 1 if failures else 0
-    except (DataError, ValueError, OSError) as exc:
+    except (DataError, ModelError, ValueError, OSError) as exc:
         parser.exit(2, f"設定或輸出錯誤：{exc}\n")
 
 

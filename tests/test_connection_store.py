@@ -192,7 +192,7 @@ def test_unreadable_saved_connection_keeps_data_page_available(fake_protection):
     connection_store.CONNECTION_PATH.write_bytes(b"corrupt ciphertext")
     app = new_app()
     assert not app.exception
-    assert len(app.dataframe) == 1 and app.warning
+    assert len(app.tabs[1].get("dataframe")) == 1 and app.warning
     assert widget(app, "text_input", "API key").value == ""
 
 
