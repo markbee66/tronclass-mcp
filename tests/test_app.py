@@ -51,3 +51,63 @@ def test_switching_to_cloudflare_keeps_data_available_and_clears_old_chat(monkey
     assert app.session_state["messages"] == []
     assert app.chat_input[0].disabled  # Account ID is not configured in this test.
     assert len(app.dataframe) == 1
+
+
+def test_scroll_runs_on_submit_and_after_each_successful_answer(monkeypatch):
+    import streamlit as st
+    import tronclass.factory
+    html_calls = []
+
+    class Backend:
+        def answer(self, request):
+            assert html_calls and 'data-chat-scroll="waiting-' in html_calls[-1][0]
+            return AnswerResult("untrusted <script>answer</script>", "fixture", 0.01, "data-hash", "prompt-hash")
+
+    monkeypatch.setenv("OLLAMA_MODEL", "fixture")
+    monkeypatch.setattr(tronclass.factory, "create_backend", lambda settings, **kwargs: Backend())
+    monkeypatch.setattr(st, "html", lambda body, **kwargs: html_calls.append((body, kwargs)))
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
+    app.selectbox(key="ollama_mode").select("本機 Ollama").run()
+    assert not html_calls
+    app.chat_input[0].set_value("first question").run()
+    assert not app.exception and len(html_calls) == 2
+    assert all(kwargs["unsafe_allow_javascript"] for _, kwargs in html_calls)
+    assert all("untrusted" not in body for body, _ in html_calls)
+    assert 'data-chat-scroll="answer-' in html_calls[1][0]
+    app.run()
+    assert len(html_calls) == 2
+    app.chat_input[0].set_value("second question").run()
+    assert not app.exception and len(html_calls) == 4
+    assert html_calls[0][0] != html_calls[2][0]
+    next(item for item in app.button if item.label == "清除對話").click().run()
+    assert len(html_calls) == 4 and not app.chat_message
+
+
+def test_failed_answer_and_retry_both_scroll_on_submit(monkeypatch):
+    import streamlit as st
+    import tronclass.factory
+    from tronclass.llm import ModelError
+    html_calls = []
+    fail = [True]
+
+    class Backend:
+        def answer(self, request):
+            if fail[0]:
+                raise ModelError("fixture failure")
+            return AnswerResult("retry answer", "fixture", 0.01, "data-hash", "prompt-hash")
+
+    monkeypatch.setenv("OLLAMA_MODEL", "fixture")
+    monkeypatch.setattr(tronclass.factory, "create_backend", lambda settings, **kwargs: Backend())
+    monkeypatch.setattr(st, "html", lambda body, **kwargs: html_calls.append(body))
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
+    app.selectbox(key="ollama_mode").select("本機 Ollama").run()
+    app.chat_input[0].set_value("fixture question").run()
+    assert app.error and len(html_calls) == 1
+    assert 'data-chat-scroll="waiting-' in html_calls[0]
+    app.run()
+    assert len(html_calls) == 1
+    fail[0] = False
+    next(item for item in app.button if item.label == "重新送出上一題").click().run()
+    assert not app.exception and len(html_calls) == 3
+    assert 'data-chat-scroll="waiting-' in html_calls[1]
+    assert 'data-chat-scroll="answer-' in html_calls[2]

@@ -6,8 +6,9 @@ import sys
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from tronclass import connection_store
+from tronclass import config, connection_store
 from tronclass.config import ROOT
+from tronclass.llm import ModelError, OllamaClient
 
 
 URL = "https://remembered-fixture.invalid/v1"
@@ -26,6 +27,21 @@ def fake_protection(monkeypatch):
         return prefix + data[::-1]
 
     monkeypatch.setattr(connection_store, "_crypt", crypt)
+
+
+@pytest.fixture(autouse=True)
+def saved_model_service(monkeypatch):
+    state = {"calls": [], "error": None, "models": [config.REMOTE_OLLAMA_MODEL]}
+
+    def request(self, path, payload=None, timeout=None, headers=None, base_url=None):
+        assert path == "/models" and payload is None
+        state["calls"].append((self.settings.base_url, headers))
+        if state["error"]:
+            raise ModelError(state["error"])
+        return {"data": [{"id": model} for model in state["models"]]}
+
+    monkeypatch.setattr(OllamaClient, "_request", request)
+    return state
 
 
 def widget(app, kind, label):
@@ -110,25 +126,28 @@ assert connection_store.load_connection() == (sys.argv[2], sys.argv[3])
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_ui_remembers_inputs_across_new_sessions_without_network(fake_protection, monkeypatch):
-    import tronclass.llm
-
-    def unexpected_client(*args, **kwargs):
-        pytest.fail("Restoring a connection must not contact the model service")
-
-    monkeypatch.setattr(tronclass.llm, "create_model_client", unexpected_client)
+def test_ui_checks_remembered_connection_once_per_new_session(fake_protection, saved_model_service):
     first = new_app()
     widget(first, "text_input", "API base URL").set_value(URL).run()
     widget(first, "text_input", "API key").set_value(KEY).run()
     assert not first.exception
     assert connection_store.load_connection() == (URL, KEY)
 
+    assert saved_model_service["calls"] == []  # Typing is not a startup check.
     restored = new_app()
     assert not restored.exception
     assert widget(restored, "text_input", "API base URL").value == URL
     password = widget(restored, "text_input", "API key")
     assert password.value == KEY and password.proto.type == password.proto.PASSWORD
-    assert restored.chat_input[0].disabled
+    assert not restored.chat_input[0].disabled
+    assert restored.session_state["ollama_connected"]
+    assert saved_model_service["calls"] == [(URL, {"Authorization": "Bearer " + KEY})]
+    restored.run()
+    widget(restored, "selectbox", "資料類別").select("作業").run()
+    assert len(saved_model_service["calls"]) == 1
+    reopened = new_app()
+    assert not reopened.chat_input[0].disabled
+    assert len(saved_model_service["calls"]) == 2
 
     widget(restored, "button", "清除連線／金鑰").click().run()
     assert connection_store.load_connection() is None
@@ -188,3 +207,36 @@ def test_failed_save_reports_safe_warning_and_keeps_input(fake_protection, monke
     assert not app.exception and app.warning
     assert widget(app, "text_input", "API key").value == KEY
     assert KEY not in str([item.value for item in app.warning])
+
+
+@pytest.mark.parametrize("url,key", [(URL, ""), ("", KEY), (URL, "   "),
+    ("http://unsafe-fixture.invalid/v1", KEY)])
+def test_startup_skips_incomplete_or_unsafe_saved_connection(fake_protection, saved_model_service, url, key):
+    connection_store.save_connection(url, key)
+    app = new_app()
+    assert not app.exception and app.chat_input[0].disabled
+    assert saved_model_service["calls"] == []
+
+
+@pytest.mark.parametrize("failure", ["unauthorized", "missing-model"])
+def test_failed_startup_check_waits_for_manual_retry(fake_protection, saved_model_service, failure):
+    connection_store.save_connection(URL, KEY)
+    if failure == "unauthorized":
+        saved_model_service["error"] = "HTTP 401，請確認 API key。"
+    else:
+        saved_model_service["models"] = ["unrelated-fixture-model"]
+    app = new_app()
+    assert not app.exception and app.error
+    assert not app.session_state["ollama_connected"]
+    assert app.chat_input[0].disabled
+    assert len(saved_model_service["calls"]) == 1
+    assert KEY not in str([item.value for item in app.error])
+    assert URL not in str([item.value for item in app.error])
+    app.run()
+    assert len(saved_model_service["calls"]) == 1
+    saved_model_service["error"] = None
+    saved_model_service["models"] = [config.REMOTE_OLLAMA_MODEL]
+    widget(app, "button", "檢查連線").click().run()
+    assert not app.exception and not app.error
+    assert not app.chat_input[0].disabled
+    assert len(saved_model_service["calls"]) == 2

@@ -117,9 +117,12 @@ def test_sessions_are_isolated_and_clear_does_not_fall_back_to_environment(model
     monkeypatch.setenv("OLLAMA_API_KEY", "fake-env-must-not-be-used")
     first = remote_app(url, "fake-session-a")
     second = remote_app(url, "fake-session-b")
+    # The new page checks the remembered key once before the user edits it.
+    assert [h["Authorization"] for h in state["headers"]] == ["Bearer fake-session-a"]
     for app in (first, second):
         widget(app, "button", "檢查連線").click().run()
-    assert [h["Authorization"] for h in state["headers"]] == ["Bearer fake-session-a", "Bearer fake-session-b"]
+    assert [h["Authorization"] for h in state["headers"]] == [
+        "Bearer fake-session-a", "Bearer fake-session-a", "Bearer fake-session-b"]
     widget(first, "button", "清除連線／金鑰").click().run()
     assert widget(first, "text_input", "API key").value == ""
     assert widget(first, "text_input", "API base URL").value == ""
@@ -127,7 +130,7 @@ def test_sessions_are_isolated_and_clear_does_not_fall_back_to_environment(model
     assert not first.session_state["ollama_connected"]
     assert widget(second, "text_input", "API key").value == "fake-session-b"
     widget(first, "button", "檢查連線").click().run()
-    assert len(state["requests"]) == 2
+    assert len(state["requests"]) == 3
 
 
 def test_changes_clear_confirmation_models_and_conversation(model_server):
