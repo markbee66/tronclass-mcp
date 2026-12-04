@@ -106,6 +106,33 @@ def run_summary(result):
     return " · ".join([*parts, result["verification"]])
 
 
+def scroll_chat_to_bottom(revision, *, waiting=False):
+    # Only static code and internal state enter this script, never chat content or credentials.
+    st.html("""
+        <script data-chat-scroll="__PHASE__-__REVISION__">
+        (() => {
+            const main = document.querySelector('[data-testid="stMain"]');
+            if (!main) return;
+            const scroll = () => main.scrollTo({top: main.scrollHeight, behavior: "instant"});
+            requestAnimationFrame(() => requestAnimationFrame(scroll));
+            if (__WAITING__) {
+                // Streamlit displays the spinner after a short delay. Include it in the scroll.
+                const observer = new MutationObserver(() => {
+                    if (main.querySelector('[data-testid="stSpinner"]')) {
+                        observer.disconnect();
+                        requestAnimationFrame(scroll);
+                    }
+                });
+                observer.observe(main, {childList: true, subtree: true});
+                setTimeout(() => observer.disconnect(), 2000);
+            }
+        })();
+        </script>
+    """.replace("__REVISION__", str(revision))
+       .replace("__PHASE__", "waiting" if waiting else "answer")
+       .replace("__WAITING__", "true" if waiting else "false"), unsafe_allow_javascript=True)
+
+
 def invalidate_connection():
     """Widget callbacks run before rerendering; no credentials enter a scope hash."""
     st.session_state.ollama_connected = False
@@ -169,6 +196,8 @@ def choose_model():
 
 
 def main():
+    initial_render = not st.session_state.get("page_initialized", False)
+    st.session_state.page_initialized = True
     st.title("📚 TronClass 課業助理")
     with st.sidebar:
         st.header("模型設定")
@@ -214,6 +243,9 @@ def main():
                 st.selectbox("從模型清單選擇", ["手動輸入", *st.session_state.ollama_models],
                              key="ollama_model_choice", on_change=choose_model)
             check_connection = st.button("檢查連線")
+            # Check restored credentials once when a page session opens, never on ordinary reruns.
+            if initial_render and remote and base_url.strip() and api_key.strip():
+                check_connection = True
             if st.session_state.get("connection_storage_error"):
                 st.warning(st.session_state.connection_storage_error)
             if st.session_state.get("ollama_connected") and not check_connection:
@@ -353,6 +385,8 @@ def main():
                 st.markdown(question)
             try:
                 with st.spinner("正在讀取課程資料並等待模型回答…"):
+                    st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
+                    scroll_chat_to_bottom(st.session_state.chat_scroll_revision, waiting=True)
                     client = create_model_client(settings, api_key=api_key)
                     result = create_backend(settings, client=client).answer(request)
             except (ModelError, DataError, ValueError, OSError) as exc:
@@ -367,7 +401,12 @@ def main():
                     "request": asdict(request), "result": asdict(result),
                 }, settings.base_url, api_key))
                 st.session_state.failed_question = None
+                st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
+                st.session_state.pending_answer_scroll = st.session_state.chat_scroll_revision
                 st.rerun()
+        scroll_revision = st.session_state.pop("pending_answer_scroll", None)
+        if scroll_revision is not None and st.session_state.messages:
+            scroll_chat_to_bottom(scroll_revision)
 
 
 if __name__ == "__main__":
