@@ -23,7 +23,10 @@ class ModelError(RuntimeError):
 # Verified against Ollama's OpenAI-compatible /v1/chat/completions: "none" asks
 # for no thinking; boolean-only thinking models map other recognized efforts to
 # true. Older servers may not support this field, so "default" sends nothing.
-REASONING_EFFORT = {"default": None, "off": "none", "on": "medium"}
+REASONING_EFFORT = {
+    "default": None, "off": "none", "low": "low", "medium": "medium", "xhigh": "xhigh",
+    "on": "medium",  # Preserve existing CLI/config behavior.
+}
 
 
 @dataclass(frozen=True)

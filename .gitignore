@@ -10,6 +10,7 @@ __pycache__/
 !.env.example
 .streamlit/secrets.toml
 results/
+app_data/
 tmp/
 *.db-wal
 *.db-shm

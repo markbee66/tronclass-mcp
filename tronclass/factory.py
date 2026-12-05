@@ -6,9 +6,9 @@ from tronclass.system1 import System1Assistant
 from tronclass.assistant import CourseAssistant
 
 
-def create_backend(settings: Settings, name: str = "assistant", *, client=None) -> AssistantBackend:
+def create_backend(settings: Settings, name: str = "assistant", *, client=None, mcp_host=None) -> AssistantBackend:
     if name == "system1":
         return System1Assistant(settings, client=client)
     if name in {"assistant", "system2"}:
-        return CourseAssistant(settings, client=client)
+        return CourseAssistant(settings, client=client, mcp_host=mcp_host)
     raise ValueError(f"尚未實作此 backend：{name}")

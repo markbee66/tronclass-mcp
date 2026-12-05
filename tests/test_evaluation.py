@@ -55,3 +55,16 @@ def test_dry_run_checks_real_data_without_model_service(monkeypatch, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["cases"] == 3 and result["calls"] == 15
     assert len(result["context_sha256"]) == 64
+
+
+def test_dry_run_reports_mcp_startup_failure_without_a_traceback(monkeypatch, capsys):
+    import evaluation.run
+
+    def unavailable(*args, **kwargs):
+        raise ModelError("本機 MCP 暫時無法啟動。")
+
+    monkeypatch.setattr(evaluation.run, "call_mcp", unavailable)
+    with pytest.raises(SystemExit) as error:
+        main(["--dry-run"])
+    assert error.value.code == 2
+    assert "MCP" in capsys.readouterr().err

@@ -28,14 +28,15 @@ def test_gateway_rejects_missing_old_and_malformed_keys_before_upstream(gateway,
     assert not calls
 
 
-def test_model_tools_context_and_output_settings_are_forwarded_without_extra_limits(gateway):
+@pytest.mark.parametrize("effort", ["none", "low", "medium", "xhigh"])
+def test_model_tools_context_and_output_settings_are_forwarded_without_extra_limits(gateway, effort):
     client, calls, _ = gateway
     payload = {"model": "any-installed-model", "messages": [
         {"role": "assistant", "tool_calls": [{"id": "call1", "type": "function",
          "function": {"name": "query_courses", "arguments": "{}"}}]},
         {"role": "tool", "tool_call_id": "call1", "content": "x" * 70000}],
         "tools": [{"type": "function", "function": {"name": "query_courses", "parameters": {}}}],
-        "max_tokens": 16384, "reasoning_effort": "none", "stream": False}
+        "max_tokens": 16384, "reasoning_effort": effort, "stream": False}
     result = client.post("/v1/chat/completions", headers=AUTH, json=payload)
     assert result.status_code == 200
     assert json.loads(calls[0].content) == payload

@@ -38,7 +38,7 @@ def test_missing_model_still_allows_data_browsing(monkeypatch):
     app.selectbox(key="ollama_mode").select("本機 Ollama").run()
     assert not app.exception
     assert app.chat_input[0].disabled
-    assert len(app.dataframe) == 1
+    assert len(app.tabs[1].get("dataframe")) == 1
 
 
 def test_switching_to_cloudflare_keeps_data_available_and_clears_old_chat(monkeypatch):
@@ -50,7 +50,7 @@ def test_switching_to_cloudflare_keeps_data_available_and_clears_old_chat(monkey
     assert not app.exception
     assert app.session_state["messages"] == []
     assert app.chat_input[0].disabled  # Account ID is not configured in this test.
-    assert len(app.dataframe) == 1
+    assert len(app.tabs[1].get("dataframe")) == 1
 
 
 def test_scroll_runs_on_submit_and_after_each_successful_answer(monkeypatch):
