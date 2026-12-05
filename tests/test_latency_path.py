@@ -134,7 +134,10 @@ def test_ollama_omits_usage_when_service_does_not_report_it(model_server):
     assert result.metadata["usage"] is None
 
 
-@pytest.mark.parametrize("mode, effort", [("default", None), ("off", "none"), ("on", "medium")])
+@pytest.mark.parametrize("mode, effort", [
+    ("default", None), ("off", "none"), ("on", "medium"),
+    ("low", "low"), ("medium", "medium"), ("xhigh", "xhigh"),
+])
 def test_ollama_thinking_mode_uses_openai_compatible_reasoning_effort(model_server, mode, effort):
     url, state = model_server
     OllamaClient(Settings(base_url=url, model="fixture", thinking=mode)).complete([])

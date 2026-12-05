@@ -15,7 +15,7 @@ REMOTE_OLLAMA_MODEL = "tronclass-system1:latest"
 ZEROTIER_GATEWAY_URL = "http://10.152.227.98:8080/v1"
 # Ollama /v1/chat/completions thinking control. "default" sends nothing, so the
 # model's own setting applies; native /api/chat "think" is not used on /v1.
-THINKING_MODES = ("default", "off", "on")
+THINKING_MODES = ("default", "off", "low", "medium", "xhigh", "on")  # on is the legacy medium alias.
 
 
 def is_zerotier_gateway(base_url):
@@ -77,7 +77,7 @@ class Settings:
         if self.provider not in {"ollama", "cloudflare"}:
             raise ValueError("LLM_PROVIDER 需為 ollama 或 cloudflare。")
         if self.thinking not in THINKING_MODES:
-            raise ValueError("OLLAMA_THINKING 需為 default、off 或 on。")
+            raise ValueError("OLLAMA_THINKING 需為 default、off、low、medium 或 xhigh（舊版 on 等同 medium）。")
         if self.provider == "cloudflare" and self.thinking != "default":
             raise ValueError("思考模式設定只適用於 Ollama。")
         url = urlparse(self.base_url)

@@ -15,7 +15,7 @@ from tronclass.factory import create_backend
 from tronclass.fingerprints import sha256
 from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
-from tronclass.mcp_bridge import call_mcp
+from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
 
 st.set_page_config(page_title="TronClass 課業助理", page_icon="📚", layout="wide")
@@ -40,7 +40,10 @@ SECTIONS = {
     "討論區（非官方）": "discussions",
     "停課日": "no_class_days",
 }
-THINKING_LABELS = {"default": "模型預設", "off": "關閉", "on": "開啟"}
+THINKING_LABELS = {
+    "default": "模型預設", "off": "關閉（非思考）", "low": "低（low）",
+    "medium": "中（medium）", "xhigh": "最高（xhigh）",
+}
 COLUMN_NAMES = {
     "course_id": "課程編號", "name": "名稱", "title": "標題", "content": "內容",
     "announcement_id": "公告編號", "posted_at": "發布時間", "author": "發布人",
@@ -274,9 +277,15 @@ def main():
             st.caption("未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。")
         thinking = "default"
         if provider == "ollama":
+            default_thinking = "medium" if defaults.thinking == "on" else defaults.thinking
+            if st.session_state.get("thinking_ollama") == "on":
+                # An already open page may still carry the old three-option value.
+                del st.session_state["thinking_ollama"]
+                default_thinking = "medium"
             thinking = st.selectbox("思考模式", list(THINKING_LABELS), format_func=THINKING_LABELS.get,
-                                    index=list(THINKING_LABELS).index(defaults.thinking), key="thinking_ollama")
-            st.caption("模型預設不送出設定；關閉／開啟透過 reasoning_effort（none／medium）要求，需 Ollama 版本與模型支援。")
+                                    index=list(THINKING_LABELS).index(default_thinking), key="thinking_ollama",
+                                    help="模型預設沿用伺服器設定；關閉、低、中與最高需模型服務支援。")
+            st.caption("Qwen3.8 的模型預設為 xhigh；降低思考強度不保證整體回答更快。")
         reference_time = st.text_input("固定情境時間", value=defaults.reference_time)
         st.caption("這是模擬資料的參考時間，非電腦目前時間。比較測試時請維持相同設定。")
 
@@ -302,7 +311,8 @@ def main():
         settings = replace(defaults, base_url=settings_url, model=model.strip(),
                            temperature=temperature, max_tokens=max_tokens, thinking=thinking, reference_time=reference_time.strip())
         snapshot = CourseRepository(settings.db_path).snapshot(settings.student_id)
-        planner_state, mcp_metadata = call_mcp(settings, "planning_state")
+        mcp_host = session_mcp_host(st.session_state, settings)
+        planner_state, mcp_metadata = call_mcp(settings, "planning_state", host=mcp_host)
         prompt_hash = prompt_fingerprint(settings)
     except (DataError, ModelError, ValueError, OSError) as exc:
         st.error(str(exc))
@@ -352,7 +362,7 @@ def main():
 
     chat_tab, data_tab, planner_tab = st.tabs(["課業問答", "資料查詢", "待辦與時段"])
     with planner_tab:
-        render_planner(settings, planner_state)
+        render_planner(settings, planner_state, mcp_host=mcp_host)
     with data_tab:
         render_data(snapshot)
     with chat_tab:
@@ -396,7 +406,7 @@ def main():
                     st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                     scroll_chat_to_bottom(st.session_state.chat_scroll_revision, waiting=True)
                     client = create_model_client(settings, api_key=api_key)
-                    result = create_backend(settings, client=client).answer(request)
+                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request)
             except (ModelError, DataError, ValueError, OSError) as exc:
                 st.session_state.failed_question = question
                 st.error(str(exc))

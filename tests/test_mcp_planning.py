@@ -55,3 +55,29 @@ def test_mcp_process_parameters_do_not_receive_model_credentials(monkeypatch):
     parameters = stdio_parameters(Settings())
     assert "fake-parent-model-secret" not in parameters.model_dump_json()
     assert "OLLAMA_API_KEY" not in parameters.env
+
+
+def test_compact_catalog_keeps_all_tools_arguments_history_and_query_results():
+    from tronclass.assistant import TOOL_DESCRIPTIONS
+
+    class Model:
+        def complete(self, messages, *, response_schema=None):
+            assert messages[1:] == [*history, {"role": "user", "content": question}]
+            if response_schema:
+                system = messages[0]["content"]
+                assert '"input_schema"' not in system
+                assert set(response_schema["properties"]["calls"]["items"]["properties"]) == {
+                    "tool", "course_id", "date", "time_budget_minutes"}
+                assert set(response_schema["properties"]["calls"]["items"]["properties"]["tool"]["enum"]) == set(TOOL_DESCRIPTIONS)
+                for name, description in TOOL_DESCRIPTIONS.items():
+                    assert name in system and description in system
+                return Completion(json.dumps({"calls": [{"tool": "announcements", "course_id": "C02"}], "reply": ""}), "fixture", {})
+            context = json.loads(messages[0]["content"].split("<course_data>\n")[1].split("\n</course_data>")[0])
+            assert "A06" in {row["announcement_id"] for row in context["tool_results"][0]["records"]}
+            return Completion("依 A06 公告繳交。", "fixture", {})
+
+    history = [{"role": "user", "content": "先前問題"}, {"role": "assistant", "content": "先前回答"}]
+    question = "統計作業的更正公告是什麼？"
+    settings = Settings()
+    result = create_backend(settings, client=Model()).answer(AnswerRequest(question, settings.student_id, settings.reference_time, history))
+    assert result.metadata["model_calls"] == 2

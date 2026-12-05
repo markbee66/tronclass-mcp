@@ -25,3 +25,15 @@ def test_website_builds_a_two_hour_plan_and_persists_task_changes_without_a_mode
     next(item for item in app.selectbox if item.label == "任務狀態").select("done")
     button(app, "儲存任務狀態").click().run()
     assert not app.exception and not app.error
+
+
+def test_page_reruns_and_planner_writes_share_the_same_mcp_session():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=25).run()
+    host = app.session_state["_mcp_host"]
+    app.run()
+    assert app.session_state["_mcp_host"] is host
+    app.text_input(key="task_title").set_value("保持連線新增待辦")
+    button(app, "新增待辦").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["_mcp_host"] is host
+    assert any("保持連線新增待辦" in item for item in next(s for s in app.selectbox if s.label == "更新任務").options)

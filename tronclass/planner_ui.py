@@ -31,7 +31,7 @@ def render_plan(plan):
                          hide_index=True, width="stretch")
 
 
-def render_planner(settings, state):
+def render_planner(settings, state, *, mcp_host=None):
     reference = datetime.fromisoformat(settings.reference_time)
     st.subheader("我的待辦與可用時段")
     st.caption("初始資料為模擬情境，新增內容會儲存在本機。規劃使用左側設定的情境時間。")
@@ -61,7 +61,7 @@ def render_planner(settings, state):
                     raise ValueError("請填寫待辦名稱。")
                 deadline = datetime.combine(due_day, due_time, tzinfo=reference.tzinfo).isoformat() if has_deadline else None
                 call_mcp(settings, "add_personal_task", {"title": title, "estimated_minutes": int(minutes),
-                    "importance": importance, "deadline": deadline, "source": source, "dependencies": dependencies})
+                    "importance": importance, "deadline": deadline, "source": source, "dependencies": dependencies}, host=mcp_host)
                 st.rerun()
             except (ModelError, ValueError) as exc:
                 st.error(str(exc))
@@ -73,7 +73,7 @@ def render_planner(settings, state):
             update = st.form_submit_button("儲存任務狀態")
         if update:
             try:
-                call_mcp(settings, "set_task_status", {"task_id": selected_task, "status": status})
+                call_mcp(settings, "set_task_status", {"task_id": selected_task, "status": status}, host=mcp_host)
                 st.rerun()
             except ModelError as exc:
                 st.error(str(exc))
@@ -92,7 +92,7 @@ def render_planner(settings, state):
                 raise ValueError("結束時間需晚於開始時間。")
             call_mcp(settings, "add_availability", {
                 "start_at": datetime.combine(slot_day, begin, tzinfo=reference.tzinfo).isoformat(),
-                "end_at": datetime.combine(slot_day, finish, tzinfo=reference.tzinfo).isoformat()})
+                "end_at": datetime.combine(slot_day, finish, tzinfo=reference.tzinfo).isoformat()}, host=mcp_host)
             st.rerun()
         except (ModelError, ValueError) as exc:
             st.error(str(exc))
@@ -101,7 +101,7 @@ def render_planner(settings, state):
         remove = st.selectbox("移除時段", list(slot_labels), format_func=slot_labels.get)
         if st.button("移除選取時段"):
             try:
-                call_mcp(settings, "remove_availability", {"slot_id": remove})
+                call_mcp(settings, "remove_availability", {"slot_id": remove}, host=mcp_host)
                 st.rerun()
             except ModelError as exc:
                 st.error(str(exc))
@@ -113,7 +113,7 @@ def render_planner(settings, state):
                                          "reference_time": settings.reference_time}))
     if st.button("產生任務排序"):
         try:
-            plan, meta = call_mcp(settings, "task_plan", {"date": day.isoformat(), "time_budget_minutes": budget})
+            plan, meta = call_mcp(settings, "task_plan", {"date": day.isoformat(), "time_budget_minutes": budget}, host=mcp_host)
             st.session_state.daily_plan = {"revision": revision, "plan": plan, "mcp": meta}
         except ModelError as exc:
             st.error(str(exc))

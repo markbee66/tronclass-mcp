@@ -11,13 +11,14 @@ from tronclass.contracts import AnswerRequest, AnswerResult
 from tronclass.database import DATASETS, GLOBAL_DATASETS, serialize_snapshot
 from tronclass.fingerprints import sha256
 from tronclass.llm import ModelError
-from tronclass.mcp_bridge import McpGateway
+from tronclass.mcp_bridge import McpGateway, McpHost
 from tronclass.planning import PLANNING_TOOLS
 from tronclass.system1 import System1Assistant, is_pure_greeting
 
 
 TOOL_DESCRIPTIONS = {**DATASETS, **PLANNING_TOOLS}
 GLOBAL_QUERY_TOOLS = GLOBAL_DATASETS | PLANNING_TOOLS.keys()
+CATALOG_FORMAT = "tool descriptions; arguments in query_plan_schema:v1"
 
 PLAN_PROMPT = """你是課業助理的查詢規劃器。閱讀目前問題和前面的對話，判斷使用者指的是哪門課、哪項作業或個人任務，以及需要哪些資料。
 可用工具及資料說明列在下方的資料目錄。依問題選擇所需的資料類別，可以同時查多種類別、多門課。
@@ -66,7 +67,7 @@ def query_plan_schema(course_ids, tool_names=None) -> dict:
 
 def prompt_fingerprint(settings: Settings) -> str:
     return sha256(settings.prompt_path.read_text(encoding="utf-8") + PLAN_PROMPT + ANSWER_PROMPT
-                  + serialize_snapshot(TOOL_DESCRIPTIONS) + serialize_snapshot(query_plan_schema([])))
+                  + CATALOG_FORMAT + serialize_snapshot(TOOL_DESCRIPTIONS) + serialize_snapshot(query_plan_schema([])))
 
 
 def parse_plan(text: str, allowed_courses: set[str], allowed_tools=None) -> tuple[list[dict], str]:
@@ -125,6 +126,10 @@ def parse_plan(text: str, allowed_courses: set[str], allowed_tools=None) -> tupl
 class CourseAssistant(System1Assistant):
     """Reuse shared settings, metadata and the deterministic opening greeting."""
 
+    def __init__(self, settings, repository=None, client=None, *, mcp_host=None):
+        super().__init__(settings, repository=repository, client=client)
+        self.mcp_host = mcp_host if mcp_host is not None else McpHost(settings)
+
     def _metadata(self, request):
         return {**super()._metadata(request), "backend": "assistant"}
 
@@ -147,7 +152,8 @@ class CourseAssistant(System1Assistant):
             raise ModelError("MCP 問答流程失敗，請確認本機工具服務與資料可用。") from None
 
     async def _answer_mcp(self, request, started):
-        async with McpGateway(replace(self.settings, reference_time=request.reference_time)) as gateway:
+        settings = replace(self.settings, reference_time=request.reference_time)
+        async with (self.mcp_host.gateway(settings) if self.mcp_host is not None else McpGateway(settings)) as gateway:
             return await self._answer_connected(request, started, gateway)
 
     async def _answer_connected(self, request, started, gateway):
@@ -156,8 +162,10 @@ class CourseAssistant(System1Assistant):
         course_data = await gateway.call("courses", {"course_id": None})
         courses = [{"course_id": row["course_id"], "name": row["name"]} for row in course_data["records"]]
         available_tools = {name: tool for name, tool in gateway.tools.items() if name in TOOL_DESCRIPTIONS}
+        # The query schema already defines every allowed argument. Keep all tool
+        # descriptions, while the real MCP server still validates its full schemas.
         catalog = serialize_snapshot({"courses": courses, "tools": {
-            name: {"description": tool.description, "input_schema": tool.input_schema} for name, tool in available_tools.items()}})
+            name: tool.description for name, tool in available_tools.items()}})
         schema = query_plan_schema([course["course_id"] for course in courses], available_tools)
         prompt = self.settings.prompt_path.read_text(encoding="utf-8")
         instructions = (f"{PLAN_PROMPT}\n\n本次情境時間：{request.reference_time}\n\n{catalog}"

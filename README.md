@@ -10,7 +10,9 @@
 
 Windows 的 MCP 原生依賴固定使用 `cryptography 50.0.2`。本機驗證發現 `51.0.1` 的 `_rust.pyd` 會被 Windows 應用程式控制原則封鎖，造成 MCP 匯入失敗；`50.0.2` 已通過相同原則下的載入檢查。若先前已安裝 `51.0.1`，關閉舊啟動視窗後重新執行 `Start-App.bat`，啟動器會依更新的 `requirements.txt` 安裝相容版本。
 
-網站現在透過官方 MCP Python SDK 連接本機 stdio MCP Server，實際取得工具清單，再呼叫課程、個人待辦、可用時段與任務排序工具。MCP Server 由網站按需啟動及關閉，與網站執行於同一台電腦。ZeroTier 用於連接學校虛擬機上的 Ollama 模型 API。本機 MCP 的資料查詢與排序可在模型尚未連線時使用。
+網站透過官方 MCP Python SDK 連接本機 stdio MCP Server，實際取得工具清單，再呼叫課程、個人待辦、可用時段與任務排序工具。每個網頁工作階段首次使用時啟動 MCP，後續問答、表單操作與頁面重跑會重用同一條連線；工作階段釋放或程式結束時關閉。學生、情境時間或資料庫位置改變時會重新連線，不同網頁工作階段各自獨立。MCP 與網站執行於同一台電腦；ZeroTier 用於連接學校虛擬機上的 Ollama 模型 API。本機 MCP 的資料查詢與排序可在模型尚未連線時使用。
+
+工具名稱與完整描述仍送給模型，查詢參數統一由查詢計畫的 JSON Schema 定義，避免重複傳送每個工具的完整輸入規格。實際查詢與修改仍經過 MCP 協定和伺服器參數驗證，每次重新讀取資料，不快取任務或排序結果。首次開啟或重新整理新網頁仍有 MCP 啟動成本；模型的設定、完整對話歷史、課程資料及輸出上限不因這項調整而改變。Python 呼叫端重用同一個 `create_backend(settings)` 實例時，也會重用它所擁有的本機 MCP 連線。
 
 在「待辦與時段」分頁新增任務、更新完成狀態，以及新增或移除可用時段。任務可以指定來源、截止時間、預估分鐘、重要性及前置任務。按「產生任務排序」會透過 MCP 產生具體時段與排序理由。課業問答也可詢問「我今天只有兩小時，應該先做什麼？」。聊天使用同一個模型選擇 MCP 查詢工具，再根據工具結果撰寫回答。
 
@@ -233,13 +235,17 @@ Cloudflare Claude 仍需要正整數 `max_tokens`，預設 2048，不接受 0。
 
 快速回覆的紀錄為 `route=greeting`、`model_called=false`，`usage`、`finish_reason`、模型往返時間皆為 null。
 
-**思考模式（Ollama）。** 左側「思考模式」可選「模型預設／關閉／開啟」；CLI 用 `OLLAMA_THINKING=default|off|on`，空白為 `default`。
+**思考模式（Ollama）。** 左側「思考模式」可選「模型預設／關閉（非思考）／低（low）／中（medium）／最高（xhigh）」；CLI 用 `OLLAMA_THINKING=default|off|low|medium|xhigh`，空白為 `default`。舊版 `on` 仍相容，等同 `medium`；舊網頁工作階段的「開啟」會轉為「中（medium）」。
 
 | 選項 | `/v1/chat/completions` 請求 |
 |---|---|
-| 模型預設（預設） | 不送任何思考參數，沿用模型設定；本專案的 qwen3 衍生模型預設會思考 |
-| 關閉 | `reasoning_effort: "none"` |
-| 開啟 | `reasoning_effort: "medium"`；只支援開／關的模型視為開啟，有分級的模型選 medium |
+| 模型預設（預設） | 不送任何思考參數，沿用伺服器與模型設定；Qwen3.8-27B 官方預設為 xhigh |
+| 關閉（非思考） | `reasoning_effort: "none"` |
+| 低（low） | `reasoning_effort: "low"` |
+| 中（medium） | `reasoning_effort: "medium"` |
+| 最高（xhigh） | `reasoning_effort: "xhigh"` |
+
+[Qwen3.8-27B 官方模型說明](https://huggingface.co/Qwen/Qwen3.8-27B) 支援 low、medium、xhigh 三種思考強度及非思考模式，沒有獨立的 high 或 minimal 選項。這些模式共用同一模型，不需重新下載；選擇較低強度不保證 Agent 任務的整體耗時更短。此選單不額外傳送 `preserve_thinking` 或保存、重送模型思考文字，沿用現有對話資料與後端行為。
 
 依據 [Ollama OpenAI 相容 API](https://docs.ollama.com/api/openai-compatibility) 的 `reasoning_effort`，並已在近期版本的本機 Ollama 實測：`none` 時不再回傳思考內容。原生 `/api/chat` 的 `think` 欄位不適用於 `/v1`（實測會被忽略），也不使用其他服務的 `enable_thinking`。舊版 Ollama 可能不支援 `reasoning_effort`；若回傳 HTTP 400，介面會提示改回「模型預設」，不會自動重試。`ollama show <模型>` 可確認模型是否有 thinking 能力。Cloudflare Claude 沒有此設定。
 
