@@ -10,6 +10,7 @@ class AnswerRequest:
     student_id: str
     reference_time: str
     history: list[dict[str, str]] = field(default_factory=list)
+    focus: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class AnswerResult:
     tool_calls: list[dict] = field(default_factory=list)
     sources: list[dict] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
+    focus: dict = field(default_factory=dict)
 
 
 class AssistantBackend(Protocol):
