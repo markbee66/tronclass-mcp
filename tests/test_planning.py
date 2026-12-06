@@ -40,6 +40,7 @@ def test_overlapping_slots_are_merged_and_work_can_span_a_break(tmp_path):
     repository = PlannerRepository(tmp_path / "planner.db", "S11200001")
     tasks = repository.state()["tasks"][:1]
     tasks[0]["estimated_minutes"] = 90
+    tasks[0]["remaining_minutes"] = 90
     slots = [
         {"start_at": "2026-10-31T10:00:00+08:00", "end_at": "2026-10-31T11:00:00+08:00"},
         {"start_at": "2026-10-31T10:30:00+08:00", "end_at": "2026-10-31T11:00:00+08:00"},
@@ -58,6 +59,7 @@ def test_missing_estimates_cycles_and_past_slots_do_not_produce_an_invented_sche
     tasks[0]["dependencies"] = [tasks[1]["task_id"]]
     tasks[1]["dependencies"] = [tasks[0]["task_id"]]
     tasks[2]["estimated_minutes"] = None
+    tasks[2]["remaining_minutes"] = None
     result = build_plan(tasks, state["availability"], DAY, NOW, 120)
     assert result["scheduled"] == []
     assert len(result["unscheduled"]) == 3

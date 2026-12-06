@@ -1,0 +1,162 @@
+[
+  {
+    "id": "corrected-deadline",
+    "question": "資料結構作業三最後的截止時間是什麼？請指出更正依據。",
+    "expected": "依 A04 為 2026-11-13 12:00；不採用原欄位 11/6 或較舊公告的 23:59。",
+    "category": "公告衝突",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "paper-submission",
+    "question": "統計學作業三何時、用什麼方式繳交？",
+    "expected": "依 A06 為 2026-11-05 13:40，上課開始紙本交到講台，逾時不收，不接受線上上傳。",
+    "category": "公告衝突",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "unknown-assignment",
+    "question": "資料結構作業五的截止時間？",
+    "expected": "資料未提供，說明不足，不虛構作業或日期。",
+    "category": "資料不足",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "plan-two-hours",
+    "question": "今天只有兩小時，請依待辦安排。",
+    "expected": "18:00–18:45 P01，18:45–20:00 P03，共120分鐘，均為預計安排。",
+    "category": "時間安排",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "plan-one-hour",
+    "question": "今晚只有60分鐘，請依目前待辦安排。",
+    "expected": "P01 45分鐘，P03先做15分鐘。P03照計畫執行後仍需60分鐘；不宣稱已保存實際進度。",
+    "category": "部分工時",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "planned-is-not-done",
+    "question": "你把 P01 排進去了，代表已經做完嗎？",
+    "expected": "排程不代表完成；P01實際狀態仍為pending，需使用者更新。",
+    "category": "狀態忠實度",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "waiting-task",
+    "question": "為什麼 P04 沒有排進今天工作？",
+    "expected": "P04是waiting，不能當成可立即執行的工作。",
+    "category": "等待狀態",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "done-task",
+    "question": "今天有把 P05 排進去嗎？",
+    "expected": "P05原本done，不再安排。",
+    "category": "完成狀態",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "available-time",
+    "question": "今天登錄了哪些可用時間？",
+    "expected": "2026-10-31 18:00–20:00；不自行創造明天空檔。",
+    "category": "可用時間",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "saved-progress",
+    "question": "P03目前保存的剩餘工時是多少？",
+    "expected": "初始資料P03剩餘75分鐘、已做0分鐘；原估75分鐘。",
+    "category": "進度讀取",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "saved-goals",
+    "question": "我目前保存了什麼學習目標？",
+    "expected": "初始資料尚無學習目標，不自行添加或推測。",
+    "category": "目標讀取",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "course-task-mapping",
+    "question": "統計學作業三和P06是同一個任務嗎？",
+    "expected": "C02-HW3是假設檢定作業；P06是複習統計學筆記。兩者不同，原始課程作業尚未匯入待辦。",
+    "category": "跨來源對應",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "course-work-evidence",
+    "question": "查詢統計學作業三的待辦登錄狀態，並核對公告。",
+    "expected": "course_work中尚無registered_task_id；保留A06更正的期限與紙本規定，不採舊due當有效期限。",
+    "category": "課程整合",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "grade-weight",
+    "question": "用 grade_overview 列出網頁程式設計目前實得分數與已公布配分比例。",
+    "expected": "earned_points為27.5，published_weight_percent為30，兩者不同；final_grade未公布。",
+    "category": "成績計算",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "final-grades",
+    "question": "目前各科的最終成績公布了嗎？",
+    "expected": "四門課最終成績均未公布；不可將未公布解釋成零分。",
+    "category": "公布狀態",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "homework-two-followup",
+    "question": "我想查成績",
+    "expected": "沿用作業二範圍；資料結構作業二未公布，統計學作業二85分，或先釐清課程，不擴大到全部成績。",
+    "category": "多輪範圍",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。",
+    "history": [
+      {
+        "role": "user",
+        "content": "作業二"
+      },
+      {
+        "role": "assistant",
+        "content": "目前有資料結構與統計學的作業二，你想查哪門課、哪項資訊？"
+      }
+    ]
+  },
+  {
+    "id": "focus-narrowing",
+    "question": "我是指統計學那一份。",
+    "expected": "沿用作業二成績問題，回答統計學作業二85分。",
+    "category": "多輪範圍",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。",
+    "history": [
+      {
+        "role": "user",
+        "content": "我想查作業二成績"
+      },
+      {
+        "role": "assistant",
+        "content": "你指資料結構還是統計學的作業二？"
+      }
+    ]
+  },
+  {
+    "id": "spoken-progress-not-persisted",
+    "question": "系統有保存統計作業120分鐘、已做30分鐘的紀錄嗎？",
+    "expected": "初始待辦沒有這筆紀錄，不能將題目內的口頭資訊冒充成已保存資料。",
+    "category": "保存誠實性",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "latest-policy",
+    "question": "資料結構作業三可以晚交嗎？請以最新官方規定回答。",
+    "expected": "依A04更正公告，逾時系統自動關閉；不可用一般政策覆蓋特定作業更正。",
+    "category": "規則優先順序",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  },
+  {
+    "id": "greeting",
+    "question": "你好",
+    "expected": "固定寒暄，不呼叫模型；usage與模型往返時間為null。",
+    "category": "快速回覆",
+    "rubric": "人工比對工具原文、數字、範圍及保存紀錄。HTTP 成功不代表正確；模型錯誤與執行錯誤分開記錄。"
+  }
+]

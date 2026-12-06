@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from typing import Protocol
+from uuid import uuid4
 
 
 @dataclass(frozen=True)
@@ -10,6 +11,7 @@ class AnswerRequest:
     student_id: str
     reference_time: str
     history: list[dict[str, str]] = field(default_factory=list)
+    operation_id: str = field(default_factory=lambda: uuid4().hex)
 
 
 @dataclass(frozen=True)

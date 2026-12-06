@@ -3,6 +3,7 @@
 import json
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import streamlit as st
 
@@ -379,11 +380,14 @@ def main():
                 st.warning("已要求關閉思考，但服務仍回傳思考內容；目前 Ollama 版本或模型可能不支援此設定。")
             if latest["metadata"].get("finish_reason") == "length":
                 st.warning("模型回報回答未完成（length）。請取消或提高自訂輸出上限，並檢查剩餘上下文；調整後重新提問。此狀況已記錄於匯出結果。")
-            if latest["sources"] or latest["tool_calls"]:
+            if latest["sources"] or latest["tool_calls"] or meta.get('updates'):
                 with st.expander("來源與工具紀錄"):
                     st.json({"sources": latest["sources"], "tool_calls": latest["tool_calls"]})
                     if meta.get("mcp"):
                         st.json(meta["mcp"])
+                    st.json({'本輪保存結果':meta.get('updates',[]),
+                             '完整工具回傳':meta.get('tool_results',[]),
+                             '模型階段紀錄':meta.get('stages',[])})
             st.download_button(
                 "下載對話與執行紀錄（JSON）",
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),
@@ -397,8 +401,12 @@ def main():
         if st.session_state.failed_question and st.button("重新送出上一題", disabled=not can_chat):
             question = st.session_state.failed_question
         if can_chat and question and question.strip():
+            if st.session_state.get('_pending_operation_question') != question:
+                st.session_state._pending_operation_id = uuid4().hex
+                st.session_state._pending_operation_question = question
             request = AnswerRequest(question, settings.student_id, settings.reference_time,
-                                    history=list(st.session_state.messages))
+                                    history=list(st.session_state.messages),
+                                    operation_id=st.session_state._pending_operation_id)
             with st.chat_message("user"):
                 st.markdown(question)
             try:
@@ -419,6 +427,8 @@ def main():
                     "request": asdict(request), "result": asdict(result),
                 }, settings.base_url, api_key))
                 st.session_state.failed_question = None
+                st.session_state.pop('_pending_operation_question',None)
+                st.session_state.pop('_pending_operation_id',None)
                 st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                 st.session_state.pending_answer_scroll = st.session_state.chat_scroll_revision
                 st.rerun()
