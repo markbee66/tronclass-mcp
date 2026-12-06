@@ -142,7 +142,7 @@ def test_model_failure_keeps_mcp_alive_and_does_not_retain_model_clients(monkeyp
         reference = weakref.ref(model)
         backend = create_backend(settings, client=model, mcp_host=host)
         answer = backend.answer(request)
-        assert answer.metadata["mcp"]["executed_tools"] == ["courses", "personal_tasks"]
+        assert answer.metadata["mcp"]["executed_tools"] == ["courses", "assignments", "personal_tasks", "personal_tasks"]
         assert len(starts) == 1
         del model, backend
         gc.collect()
@@ -222,7 +222,8 @@ def test_same_backend_reuses_mcp_for_follow_ups_outside_the_website(monkeypatch)
     second = backend.answer(AnswerRequest("那要怎麼繳？", settings.student_id, settings.reference_time,
         [{"role": "user", "content": "統計學作業何時交？"}, {"role": "assistant", "content": first.answer}]))
     assert len(starts) == 1
-    assert first.metadata["mcp"]["executed_tools"] == second.metadata["mcp"]["executed_tools"] == ["courses", "announcements"]
+    assert first.metadata["mcp"]["executed_tools"] == second.metadata["mcp"]["executed_tools"] == [
+        "courses", "assignments", "personal_tasks", "announcements"]
 
 
 def test_closing_host_unblocks_an_active_operation(monkeypatch):

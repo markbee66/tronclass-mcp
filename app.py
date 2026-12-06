@@ -7,16 +7,16 @@ from datetime import datetime, timezone
 import streamlit as st
 
 from tronclass import config, connection_store
-from tronclass.assistant import prompt_fingerprint
 from tronclass.config import Settings
 from tronclass.contracts import AnswerRequest
-from tronclass.database import CourseRepository, DataError, serialize_snapshot
+from tronclass.database import CourseRepository, DataError
 from tronclass.factory import create_backend
-from tronclass.fingerprints import sha256
 from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
 from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
+from tronclass.chat_ui import render_rooms, restore_committed_turn
+from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
 
 st.set_page_config(page_title="TronClass 課業助理", page_icon="📚", layout="wide")
 
@@ -143,9 +143,6 @@ def invalidate_connection():
     st.session_state.ollama_connected = False
     st.session_state.ollama_models = []
     st.session_state.connection_revision = st.session_state.get("connection_revision", 0) + 1
-    st.session_state.messages = []
-    st.session_state.records = []
-    st.session_state.failed_question = None
     st.session_state.pop("ollama_model_choice", None)
 
 
@@ -204,6 +201,7 @@ def main():
     initial_render = not st.session_state.get("page_initialized", False)
     st.session_state.page_initialized = True
     st.title("📚 TronClass 課業助理")
+    room_controls = st.sidebar.container()
     with st.sidebar:
         st.header("模型設定")
         providers = {"ollama": "Ollama", "cloudflare": "Cloudflare → Claude"}
@@ -313,18 +311,15 @@ def main():
         snapshot = CourseRepository(settings.db_path).snapshot(settings.student_id)
         mcp_host = session_mcp_host(st.session_state, settings)
         planner_state, mcp_metadata = call_mcp(settings, "planning_state", host=mcp_host)
-        prompt_hash = prompt_fingerprint(settings)
     except (DataError, ModelError, ValueError, OSError) as exc:
         st.error(str(exc))
         st.stop()
 
-    context_hash = sha256(serialize_snapshot({"courses": snapshot, "planner": planner_state}))
-    scope = (str(settings), context_hash, prompt_hash, st.session_state.get("connection_revision", 0))
-    if st.session_state.get("conversation_scope") != scope:
-        st.session_state.conversation_scope = scope
-        st.session_state.messages = []
-        st.session_state.records = []
-        st.session_state.failed_question = None
+    try:
+        conversations = ConversationRepository(conversation_path(), source_identity(settings.db_path), settings.student_id)
+    except ConversationError as exc:
+        st.error(str(exc))
+        st.stop()
 
     with st.sidebar:
         if check_connection and not connection_error:
@@ -350,11 +345,13 @@ def main():
         st.caption(f"本機 MCP 已連線 · {mcp_metadata['protocol_version']}")
         st.write(snapshot["student"]["name"])
         st.caption(f"{settings.student_id} · 所有資料皆為虛構")
-        if st.button("清除對話"):
-            st.session_state.messages = []
-            st.session_state.records = []
-            st.session_state.failed_question = None
-            st.rerun()
+        try:
+            with room_controls:
+                room = render_rooms(conversations)
+                st.divider()
+        except ConversationError as exc:
+            st.error(str(exc))
+            st.stop()
 
     columns = st.columns(3)
     for column, title, section in zip(columns, ["課程", "公告", "作業"], ["courses", "announcements", "assignments"]):
@@ -393,12 +390,56 @@ def main():
             st.info("請先按「檢查連線」，確認遠端服務提供指定模型。")
         can_chat = not connection_error and bool(settings.model and settings.base_url) and (
             not remote or st.session_state.get("ollama_connected", False))
-        question = st.chat_input("例如：資料結構作業三什麼時候截止？", disabled=not can_chat)
+        pending_turns = st.session_state.setdefault("pending_chat_turns", {})
+        try:
+            room_ids = {item["id"] for item in conversations.list_rooms()}
+        except ConversationError as exc:
+            st.error(str(exc))
+            st.stop()
+        for pending_id, orphan in list(pending_turns.items()):
+            if pending_id in room_ids:
+                continue
+            st.warning("有一份尚未保存的回答所屬聊天室已刪除。你仍可下載這份回答，原聊天室不會恢復。")
+            st.markdown(orphan["answer"])
+            st.download_button("下載已刪聊天室的未儲存回答", json.dumps(orphan, ensure_ascii=False, indent=2),
+                               file_name="unsaved_answer.json", mime="application/json", key="orphan_download_" + pending_id)
+            if st.button("放棄這份回答", key="orphan_discard_" + pending_id):
+                del pending_turns[pending_id]
+                st.rerun()
+        pending = pending_turns.get(room["id"])
+        if pending:
+            st.warning("這份回答尚未保存。請先重試保存或下載留存；未保存前關閉網頁會遺失這份回答。")
+            st.error(pending["error"])
+            st.markdown(pending["answer"])
+            st.download_button("下載尚未儲存的回答", json.dumps(pending, ensure_ascii=False, indent=2),
+                               file_name="unsaved_answer.json", mime="application/json")
+            if st.button("重試保存回答"):
+                try:
+                    conversations.append(room["id"], pending["revision"], pending["question"], pending["answer"],
+                                         pending["record"], pending["focus"])
+                except ConversationError as exc:
+                    st.error(str(exc))
+                else:
+                    del pending_turns[room["id"]]
+                    restore_committed_turn(room, pending["question"], pending["answer"], pending["record"], pending["focus"])
+                    st.rerun()
+            if st.button("放棄未儲存的回答"):
+                del pending_turns[room["id"]]
+                st.rerun()
+        question = st.chat_input("例如：資料結構作業三什麼時候截止？", disabled=not can_chat or bool(pending))
         if st.session_state.failed_question and st.button("重新送出上一題", disabled=not can_chat):
             question = st.session_state.failed_question
-        if can_chat and question and question.strip():
+        if can_chat and not pending and question and question.strip():
+            try:
+                latest_room = conversations.load(room["id"])
+            except ConversationError as exc:
+                st.error(str(exc))
+                st.stop()
+            if latest_room["revision"] != room["revision"]:
+                st.error("此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。")
+                st.stop()
             request = AnswerRequest(question, settings.student_id, settings.reference_time,
-                                    history=list(st.session_state.messages))
+                                    history=latest_room["messages"], focus=latest_room["focus"])
             with st.chat_message("user"):
                 st.markdown(question)
             try:
@@ -411,13 +452,20 @@ def main():
                 st.session_state.failed_question = question
                 st.error(str(exc))
             else:
-                st.session_state.messages.extend([
-                    {"role": "user", "content": question}, {"role": "assistant", "content": result.answer},
-                ])
-                st.session_state.records.append(redact_connection({
+                record = redact_connection({
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                     "request": asdict(request), "result": asdict(result),
-                }, settings.base_url, api_key))
+                }, settings.base_url, api_key)
+                safe_question, safe_answer, safe_focus = redact_connection(
+                    [question, result.answer, result.focus], settings.base_url, api_key)
+                try:
+                    conversations.append(room["id"], latest_room["revision"], safe_question, safe_answer, record, safe_focus)
+                except ConversationError as exc:
+                    pending_turns[room["id"]] = {"revision": latest_room["revision"], "question": safe_question, "error": str(exc),
+                        "answer": safe_answer, "record": record, "focus": safe_focus}
+                    st.error(str(exc))
+                    st.rerun()
+                restore_committed_turn(latest_room, safe_question, safe_answer, record, safe_focus)
                 st.session_state.failed_question = None
                 st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                 st.session_state.pending_answer_scroll = st.session_state.chat_scroll_revision
