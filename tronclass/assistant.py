@@ -16,11 +16,12 @@ from tronclass.mcp_bridge import McpGateway, McpHost
 from tronclass.planning import PLANNING_TOOLS, revision
 from tronclass.learning_actions import ACTION_INSTRUCTIONS, action_schema, mutation_requested, parse_actions
 from tronclass.system1 import System1Assistant, is_pure_greeting
+from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus
 
 
 TOOL_DESCRIPTIONS = {**DATASETS, **PLANNING_TOOLS}
 GLOBAL_QUERY_TOOLS = GLOBAL_DATASETS | (PLANNING_TOOLS.keys() - {'course_work','grade_overview'})
-CATALOG_FORMAT = "tool descriptions; query_plan_schema:v1; learning_actions:v1"
+CATALOG_FORMAT = "tool descriptions; query_plan_schema:v2; dialogue_focus:v1; learning_actions:v1"
 
 PLAN_PROMPT = """你是課業助理的查詢規劃器。閱讀目前問題和前面的對話，判斷使用者指的是哪門課、哪項作業或個人任務，以及需要哪些資料。
 可用工具及資料說明列在下方的資料目錄。依問題選擇所需的資料類別，可以同時查多種類別、多門課。
@@ -64,19 +65,21 @@ def query_plan_schema(course_ids, tool_names=None) -> dict:
                 },
             },
             "reply": {"type": "string", "description": "直接回覆或澄清問題。有查詢時填空字串。"},
+            "focus_action": {"type": "string", "enum": ["retain", "replace", "clear"]},
+            "focus": FOCUS_SCHEMA,
         },
-        "required": ["calls", "reply"],
+        "required": ["calls", "reply", "focus_action", "focus"],
         "additionalProperties": False,
     }
 
 
 def prompt_fingerprint(settings: Settings) -> str:
-    return sha256(settings.prompt_path.read_text(encoding="utf-8") + PLAN_PROMPT + ANSWER_PROMPT
+    return sha256(settings.prompt_path.read_text(encoding="utf-8") + PLAN_PROMPT + ANSWER_PROMPT + FOCUS_INSTRUCTIONS
                   + CATALOG_FORMAT + ACTION_INSTRUCTIONS + serialize_snapshot(action_schema([]))
                   + serialize_snapshot(TOOL_DESCRIPTIONS) + serialize_snapshot(query_plan_schema([])))
 
 
-def parse_plan(text: str, allowed_courses: set[str], allowed_tools=None) -> tuple[list[dict], str]:
+def decode_plan(text):
     format_error = "模型回傳的查詢計畫格式錯誤，未取得完整且唯一的 JSON 計畫。"
     try:
         plan = json.loads(text)
@@ -92,8 +95,15 @@ def parse_plan(text: str, allowed_courses: set[str], allowed_tools=None) -> tupl
         outside = text[:start] + text[end:]
         if "{" in outside or "}" in outside:
             raise ModelError(format_error)
-    if not isinstance(plan, dict) or not {'calls','reply'} <= set(plan) or set(plan)-{'calls','reply','actions'}:
+    if (not isinstance(plan, dict) or not {"calls", "reply"} <= plan.keys()
+            or not plan.keys() <= {"calls", "reply", "focus_action", "focus", "actions"}):
         raise ModelError("模型回傳的查詢計畫欄位不符，需包含 calls 與 reply。")
+    return plan
+
+
+def parse_plan(text: str, allowed_courses: set[str], allowed_tools=None) -> tuple[list[dict], str]:
+    plan = decode_plan(text)
+    format_error = "模型回傳的查詢計畫格式錯誤，未取得完整且唯一的 JSON 計畫。"
     calls, reply = plan["calls"], plan["reply"]
     if not isinstance(calls, list) or not isinstance(reply, str) or (not calls and not reply.strip() and not plan.get('actions')):
         raise ModelError(format_error)
@@ -172,6 +182,15 @@ class CourseAssistant(System1Assistant):
         # descriptions, while the real MCP server still validates its full schemas.
         catalog = serialize_snapshot({"courses": courses, "tools": {
             name: tool.description for name, tool in available_tools.items()}})
+        entities = [{"type": "course", "course_id": c["course_id"], "entity_id": c["course_id"],
+                     "title": c["name"]} for c in courses]
+        for tool, kind, id_field in (("assignments", "assignment", "assignment_id"),
+                                      ("personal_tasks", "task", "task_id")):
+            if tool in available_tools:
+                rows = (await gateway.call(tool, {"course_id": None}))["records"]
+                entities.extend({"type": kind, "course_id": row.get("course_id"),
+                                 "entity_id": row[id_field], "title": row["title"]} for row in rows)
+        previous_focus = validate_focus(request.focus or EMPTY_FOCUS)
         schema = query_plan_schema([course["course_id"] for course in courses], available_tools)
         editable_state = None
         mutation_evidence = None
@@ -185,7 +204,9 @@ class CourseAssistant(System1Assistant):
                 mutation_evidence = await gateway.call('course_work', {'course_id':None})
                 edit_instructions += '\n<course_work>\n'+serialize_snapshot(mutation_evidence)+'\n</course_work>'
         prompt = self.settings.prompt_path.read_text(encoding="utf-8")
-        instructions = (f"{PLAN_PROMPT}{edit_instructions}\n\n本次情境時間：{request.reference_time}\n\n{catalog}"
+        instructions = (f"{PLAN_PROMPT}{edit_instructions}\n\n{FOCUS_INSTRUCTIONS}\n\n本次情境時間：{request.reference_time}\n\n{catalog}"
+                        f"\n\n<entity_catalog>\n{serialize_snapshot(entities)}\n</entity_catalog>"
+                        f"\n\n<previous_focus>\n{serialize_snapshot(previous_focus)}\n</previous_focus>"
                         f"\n\n請依照此 JSON Schema 輸出\n{serialize_snapshot(schema)}")
         messages = [{"role": "system", "content": instructions}, *conversation]
         message_hashes = [sha256(serialize_snapshot({"messages": messages}))]
@@ -197,6 +218,7 @@ class CourseAssistant(System1Assistant):
             raise ModelError("查詢計畫未完成。請檢查模型的輸出長度上限與上下文容量。")
         calls, answer = parse_plan(completion.text, {course["course_id"] for course in courses}, available_tools)
         actions = parse_actions(completion.text, request.question, [course['course_id'] for course in courses])
+        focus = resolve_focus(decode_plan(completion.text), previous_focus, entities)
         updates = []
         if actions:
             receipt = await gateway.call('apply_learning_updates', {
@@ -223,6 +245,7 @@ class CourseAssistant(System1Assistant):
         model_seconds = planning_seconds
         if calls or updates:
             instructions = (f"{prompt.strip()}\n\n{ANSWER_PROMPT}\n\n本次情境時間：{request.reference_time}"
+                            f"\n\n本輪已驗證的對話焦點（限定回答對象，不擴大範圍）：{serialize_snapshot(focus)}"
                             f"\n\n<course_data>\n{context}\n</course_data>")
             messages = [{"role": "system", "content": instructions}, *conversation]
             message_hashes.append(sha256(serialize_snapshot({"messages": messages})))
@@ -243,6 +266,7 @@ class CourseAssistant(System1Assistant):
             answer=answer, model=completion.model, elapsed_seconds=round(total, 3),
             context_sha256=sha256(context), prompt_sha256=prompt_fingerprint(self.settings),
             verification="尚未獨立查證", tool_calls=calls, sources=sources,
+            focus=focus,
             metadata={
                 **self._metadata(request), "route": "tools" if calls else "direct", "model_called": True,
                 "model_calls": len(stages), "stages": stages,

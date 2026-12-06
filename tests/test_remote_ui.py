@@ -133,19 +133,21 @@ def test_sessions_are_isolated_and_clear_does_not_fall_back_to_environment(model
     assert len(state["requests"]) == 3
 
 
-def test_changes_clear_confirmation_models_and_conversation(model_server):
+def test_changes_clear_connection_confirmation_but_preserve_conversation(model_server):
     url, state = model_server
     app = remote_app(url)
     for label, value in (("API key", "fake-new-key"),
                          ("API base URL", url + "/")):
         widget(app, "button", "檢查連線").click().run()
-        app.session_state["messages"] = [{"role": "assistant", "content": "old"}]
-        app.session_state["records"] = [{"old": True}]
+        app.chat_input[0].set_value("測試保留對話").run()
+        messages = list(app.session_state["messages"])
+        records = list(app.session_state["records"])
         widget(app, "text_input", label).set_value(value).run()
         assert not app.session_state["ollama_connected"]
         assert app.session_state["ollama_models"] == []
-        assert app.session_state["messages"] == []
-        assert app.session_state["records"] == []
+        assert not app.exception
+        assert app.session_state["messages"] == messages
+        assert app.session_state["records"] == records
     count = len(state["requests"])
     widget(app, "selectbox", "Ollama 連線方式").select("本機 Ollama").run()
     assert not app.session_state["ollama_connected"]
@@ -236,6 +238,14 @@ def test_upstream_echo_is_removed_from_ui_download_records(model_server, caplog)
     assert "fake-session-a" not in exported and url not in exported
     assert "[redacted]" in exported
     assert "fake-session-a" not in caplog.text and url not in caplog.text
+    import os
+    from pathlib import Path
+    saved = Path(os.environ["TRONCLASS_CONVERSATIONS_DB_PATH"]).read_bytes()
+    assert b"fake-session-a" not in saved and url.encode() not in saved
+    reopened = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
+    assert not reopened.exception
+    assert "fake-session-a" not in json.dumps(reopened.session_state["messages"])
+    assert "[redacted]" in json.dumps(reopened.session_state["messages"])
 
 
 def test_batch_results_hide_explicit_credentials_and_endpoint(model_server, tmp_path, caplog):
