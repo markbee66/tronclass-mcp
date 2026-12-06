@@ -168,13 +168,12 @@ def test_deleting_a_room_during_answer_does_not_hide_the_unsaved_answer(monkeypa
     assert app.session_state["messages"] == []
 
 
-def test_focus_can_narrow_to_one_candidate_and_reject_invalid_retain():
+def test_focus_can_narrow_to_one_candidate_and_retain_cannot_change_saved_scope():
     from tronclass.dialogue import resolve_focus
     catalog = [*FOCUS["candidates"], {"type": "assignment", "course_id": "C01", "entity_id": "C01-HW3"}]
     narrowed = {"candidates": [FOCUS["candidates"][1]], "confirmed": True}
     assert resolve_focus({"focus_action": "replace", "focus": narrowed}, FOCUS, catalog) == narrowed
-    with pytest.raises(ModelError, match="retain"):
-        resolve_focus({"focus_action": "retain", "focus": narrowed}, FOCUS, catalog)
+    assert resolve_focus({"focus_action": "retain", "focus": narrowed}, FOCUS, catalog) == FOCUS
     with pytest.raises(ModelError, match="焦點"):
         resolve_focus({"focus_action": "retain", "focus": FOCUS}, FOCUS, [])
 
