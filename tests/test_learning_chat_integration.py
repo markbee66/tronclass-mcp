@@ -65,7 +65,7 @@ def test_failed_answer_retry_is_idempotent_but_identical_command_in_new_room_is_
         failed=False
         def complete(self,messages,*,response_schema=None):
             if response_schema:
-                return Completion(json.dumps({'calls':[],'reply':'','actions':[{'tool':'add_personal_task','arguments':
+                return Completion(json.dumps({'calls':[{'tool':'personal_tasks','course_id':None}],'reply':'','actions':[{'tool':'add_personal_task','arguments':
                     dict(title='今晚閱讀',estimated_minutes=30,importance=2,deadline=None,source='personal',dependencies=[],course_id=None,goal_ids=[])}],
                     'focus_action':'clear','focus':{'candidates':[],'confirmed':False}}),'fixture',{})
             if not self.failed:

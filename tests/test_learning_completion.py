@@ -210,7 +210,7 @@ def test_answer_failure_after_save_is_explicit_and_retry_does_not_add_twice(tmp_
         failed=False
         def complete(self,messages,*,response_schema=None):
             if response_schema:
-                return Completion(json.dumps({'calls':[],'reply':'','actions':[{'tool':'add_personal_task','arguments':args}]}),'fixture',{})
+                return Completion(json.dumps({'calls':[{'tool':'personal_tasks','course_id':None}],'reply':'','actions':[{'tool':'add_personal_task','arguments':args}]}),'fixture',{})
             if not self.failed:
                 self.failed=True
                 raise ModelError('模擬服務失敗')

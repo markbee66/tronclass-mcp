@@ -14,7 +14,8 @@ from tronclass.fingerprints import sha256
 from tronclass.llm import ModelError
 from tronclass.mcp_bridge import McpGateway, McpHost
 from tronclass.planning import PLANNING_TOOLS, revision
-from tronclass.learning_actions import ACTION_INSTRUCTIONS, action_schema, mutation_requested, parse_actions
+from tronclass.learning_actions import (ACTION_INSTRUCTIONS, action_schema, mutation_requested,
+                                      parse_actions, explicit_progress_update, saved_update_receipt)
 from tronclass.system1 import System1Assistant, is_pure_greeting
 from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus
 
@@ -219,6 +220,9 @@ class CourseAssistant(System1Assistant):
             raise ModelError("查詢計畫未完成。請檢查模型的輸出長度上限與上下文容量。")
         calls, answer = parse_plan(completion.text, {course["course_id"] for course in courses}, available_tools)
         actions = parse_actions(completion.text, request.question, [course['course_id'] for course in courses])
+        explicit_update = explicit_progress_update(request.question, editable_state)
+        if explicit_update is not None:
+            actions = [explicit_update]
         focus = resolve_focus(decode_plan(completion.text), previous_focus, entities)
         updates = []
         if actions:
@@ -244,7 +248,7 @@ class CourseAssistant(System1Assistant):
 
         context = serialize_snapshot({"courses": courses, "tool_results": tool_results, 'updates':updates})
         model_seconds = planning_seconds
-        if calls or updates:
+        if calls:
             instructions = (f"{prompt.strip()}\n\n{ANSWER_PROMPT}\n\n本次情境時間：{request.reference_time}"
                             f"\n\n本輪已驗證的對話焦點（限定回答對象，不擴大範圍）：{serialize_snapshot(focus)}"
                             f"\n\n<course_data>\n{context}\n</course_data>")
@@ -262,6 +266,10 @@ class CourseAssistant(System1Assistant):
             stages.append({"stage": "answering", "model": completion.model, **completion.metadata, 'request_seconds':round(answering_seconds,4)})
             answer = completion.text
 
+        if updates:
+            receipt_text = saved_update_receipt(updates)
+            answer = receipt_text + ('\n\n查詢結果：\n\n' + answer if calls else '')
+
         total = time.perf_counter() - started
         return AnswerResult(
             answer=answer, model=completion.model, elapsed_seconds=round(total, 3),
@@ -269,7 +277,7 @@ class CourseAssistant(System1Assistant):
             verification="尚未獨立查證", tool_calls=calls, sources=sources,
             focus=focus,
             metadata={
-                **self._metadata(request), "route": "tools" if calls else "direct", "model_called": True,
+                **self._metadata(request), "route": "tools" if calls else "updates" if updates else "direct", "model_called": True,
                 "model_calls": len(stages), "stages": stages,
                 'updates':updates, 'tool_results':tool_results, 'mutation_evidence':mutation_evidence,
                 "mcp": gateway.metadata(),
