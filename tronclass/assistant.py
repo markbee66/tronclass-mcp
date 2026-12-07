@@ -15,7 +15,7 @@ from tronclass.llm import ModelError
 from tronclass.mcp_bridge import McpGateway, McpHost
 from tronclass.planning import PLANNING_TOOLS, revision
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, action_schema, mutation_requested,
-                                      parse_actions, explicit_progress_update, saved_update_receipt)
+                                      parse_actions, saved_update_receipt, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
 from tronclass.system1 import System1Assistant, is_pure_greeting
 from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus
 
@@ -77,7 +77,7 @@ def query_plan_schema(course_ids, tool_names=None) -> dict:
 
 def prompt_fingerprint(settings: Settings) -> str:
     return sha256(settings.prompt_path.read_text(encoding="utf-8") + PLAN_PROMPT + ANSWER_PROMPT + FOCUS_INSTRUCTIONS
-                  + CATALOG_FORMAT + ACTION_INSTRUCTIONS + serialize_snapshot(action_schema([]))
+                  + CATALOG_FORMAT + ACTION_INSTRUCTIONS + WRITE_CONTRACT_VERSION
                   + serialize_snapshot(TOOL_DESCRIPTIONS) + serialize_snapshot(query_plan_schema([])))
 
 
@@ -198,10 +198,13 @@ class CourseAssistant(System1Assistant):
         mutation_evidence = None
         edit_instructions = ''
         if mutation_requested(request.question):
+            if 'update_task_progress' not in gateway.tools:
+                raise ModelError('本機工具服務尚未載入新版進度工具，請重啟應用程式後重送；本輪未保存任何變更。')
             editable_state = await gateway.call('planning_state', {})
-            schema['properties']['actions'] = action_schema([course['course_id'] for course in courses])
+            schema['properties']['actions'] = action_schema(gateway.tools)
             schema['required'].append('actions')
-            edit_instructions = '\n'+ACTION_INSTRUCTIONS+'\n<learning_state>\n'+serialize_snapshot(editable_state)+'\n</learning_state>'
+            write_catalog = {name: tool.description for name, tool in gateway.tools.items() if name in WRITE_TOOL_NAMES}
+            edit_instructions = '\n'+serialize_snapshot({'write_tools': write_catalog})+'\n'+ACTION_INSTRUCTIONS+'\n<learning_state>\n'+serialize_snapshot(editable_state)+'\n</learning_state>'
             if re.search('作業|課程|匯入',request.question):
                 mutation_evidence = await gateway.call('course_work', {'course_id':None})
                 edit_instructions += '\n<course_work>\n'+serialize_snapshot(mutation_evidence)+'\n</course_work>'
@@ -219,10 +222,7 @@ class CourseAssistant(System1Assistant):
         if completion.metadata.get("finish_reason") == "length":
             raise ModelError("查詢計畫未完成。請檢查模型的輸出長度上限與上下文容量。")
         calls, answer = parse_plan(completion.text, {course["course_id"] for course in courses}, available_tools)
-        actions = parse_actions(completion.text, request.question, [course['course_id'] for course in courses])
-        explicit_update = explicit_progress_update(request.question, editable_state)
-        if explicit_update is not None:
-            actions = [explicit_update]
+        actions = parse_actions(completion.text, request.question, gateway.tools)
         focus = resolve_focus(decode_plan(completion.text), previous_focus, entities)
         updates = []
         if actions:

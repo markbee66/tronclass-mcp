@@ -2,7 +2,9 @@
 
 import argparse
 import logging
+from typing import Annotated
 from datetime import datetime
+from pydantic import Field
 
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
@@ -101,6 +103,16 @@ def create_server(settings):
             if not isinstance(update,dict) or set(update)!={'tool','arguments'} or not isinstance(update['arguments'],dict):
                 raise ValueError('更新格式無效。')
             tool,args=update['tool'],dict(update['arguments'])
+            if tool == 'update_task_progress':
+                if set(args) != {'task_id','completed_minutes','remaining_minutes','progress_note'}:
+                    raise ValueError('進度更新需完整提供工具要求的欄位；未修改的值請填null。')
+                args = {'task_id':args['task_id'], 'changes':{key:value for key,value in args.items()
+                    if key != 'task_id' and value is not None}}
+                tool = 'update_task'
+            else:
+                tool = {'update_personal_task':'update_task','save_learning_goal':'save_goal'}.get(tool,tool)
+            if tool == 'add_personal_task' and args.get('goal_ids') is None:
+                args['goal_ids'] = []
             scoped=args.get('changes',{}) if tool=='update_task' else args
             if scoped.get('course_id') is not None and scoped['course_id'] not in allowed_courses:
                 raise ValueError('無法使用此課程。')
@@ -141,24 +153,39 @@ def create_server(settings):
             args['goal_id']=goal_id
         return planner.apply_updates(checked_updates([{'tool':'save_goal','arguments':args}]))[0]
 
-    @server.tool(description='編輯任務及實際進度，剩餘工時與已投入工時由學生提供')
+    @server.tool(description='編輯待辦名稱、期限、重要性、前置關係與關聯目標；進度欄位請優先使用update_task_progress。')
     def update_personal_task(task_id: str, changes: dict) -> dict:
         return planner.apply_updates(checked_updates([{'tool':'update_task','arguments':dict(task_id=task_id,changes=changes)}]))[0]
 
-    @server.tool(description="新增目前學生的待辦，由網站表單明確送出")
-    def add_personal_task(title: str, estimated_minutes: int | None, importance: int,
-                          deadline: str | None, source: str, dependencies: list[str]) -> dict:
-        return planner.add_task(title, estimated_minutes, importance, deadline, source, dependencies)
+    @server.tool(description='更新既有待辦進度：已投入、預估剩餘分鐘與工作說明；四個參數均需提供，未要求修改的欄位填null。依學生原話填值，不以原估減已投入推算。')
+    def update_task_progress(
+        task_id: str,
+        completed_minutes: Annotated[int | None, Field(ge=0, description='已投入／已做分鐘數；未要求修改填null')],
+        remaining_minutes: Annotated[int | None, Field(ge=0, description='預估剩餘分鐘數；未要求修改填null')],
+        progress_note: Annotated[str | None, Field(description='剩餘工作說明原文，不要求使用者加引號；未要求修改填null')],
+    ) -> dict:
+        updates = checked_updates([{'tool':'update_task_progress', 'arguments':dict(task_id=task_id,
+            completed_minutes=completed_minutes, remaining_minutes=remaining_minutes, progress_note=progress_note)}])
+        return planner.apply_updates(updates)[0]
 
-    @server.tool(description="更新目前學生的任務狀態，由網站表單明確送出")
+    @server.tool(description="依目前學生明確要求新增個人、課程或小組待辦，可供對話及表單使用")
+    def add_personal_task(title: str, estimated_minutes: int | None, importance: int,
+                          deadline: str | None, source: str, dependencies: list[str],
+                          course_id: str | None = None, goal_ids: list[str] | None = None) -> dict:
+        updates = checked_updates([{'tool':'add_personal_task','arguments':dict(title=title,
+            estimated_minutes=estimated_minutes, importance=importance, deadline=deadline,
+            source=source, dependencies=dependencies, course_id=course_id, goal_ids=goal_ids or [])}])
+        return planner.apply_updates(updates)[0]
+
+    @server.tool(description="依目前學生明確要求修改待辦狀態，可供對話及表單使用")
     def set_task_status(task_id: str, status: str) -> dict:
         return planner.set_status(task_id, status)
 
-    @server.tool(description="新增目前學生的可用時段，由網站表單明確送出")
+    @server.tool(description="依目前學生明確要求新增可用時段，可供對話及表單使用")
     def add_availability(start_at: str, end_at: str) -> dict:
         return planner.add_slot(start_at, end_at)
 
-    @server.tool(description="移除目前學生的可用時段，由網站按鈕明確送出")
+    @server.tool(description="依目前學生明確要求移除指定可用時段，可供對話及表單使用")
     def remove_availability(slot_id: str) -> dict:
         return planner.remove_slot(slot_id)
 

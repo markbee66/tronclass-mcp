@@ -114,7 +114,7 @@ def test_conversation_writes_progress_then_queries_fresh_plan_with_two_model_cal
             requests.append(messages)
             if response_schema:
                 return Completion(json.dumps({'calls':[{'tool':'task_plan','course_id':None,'date':DAY,'time_budget_minutes':60}],
-                  'reply':'', 'actions':[{'tool':'update_task','arguments':{'task_id':'P03','changes':{'remaining_minutes':45,'completed_minutes':30}}}]}), 'fixture', {})
+                  'reply':'', 'actions':[{'tool':'update_personal_task','arguments':{'task_id':'P03','changes':{'remaining_minutes':45,'completed_minutes':30}}}]}), 'fixture', {})
             data = json.loads(messages[0]['content'].split('<course_data>\n')[1].split('\n</course_data>')[0])
             assert data['updates'][0]['remaining_minutes'] == 45
             assert data['tool_results'][0]['total_minutes'] <= 60

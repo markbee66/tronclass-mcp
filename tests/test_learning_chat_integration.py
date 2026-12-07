@@ -24,7 +24,7 @@ def test_chat_progress_update_keeps_history_focus_and_survives_page_reopen(monke
                 plan={'calls':[{'tool':'personal_tasks','course_id':None}], 'reply':'',
                       'focus_action':'replace' if change else 'retain','focus':focus}
                 if change:
-                    plan['actions']=[{'tool':'update_task','arguments':{'task_id':'P03','changes':{'completed_minutes':30,'remaining_minutes':45}}}]
+                    plan['actions']=[{'tool':'update_personal_task','arguments':{'task_id':'P03','changes':{'completed_minutes':30,'remaining_minutes':45}}}]
                 else:
                     assert any('已保存剩餘45分鐘' in m['content'] for m in messages[1:])
                 return Completion(json.dumps(plan),'fixture',{})
