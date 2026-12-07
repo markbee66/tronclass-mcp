@@ -238,20 +238,28 @@ class PlannerRepository:
         return self._one('remove_availability',dict(slot_id=slot_id))
 
 
+def registered_intervals(availability, begin, end):
+    """Clip and merge registered time; overlapping slots cannot add capacity."""
+    merged = []
+    for left, right in sorted((max(moment(s['start_at']), begin),
+                               min(moment(s['end_at']), end)) for s in availability):
+        if right <= left:
+            continue
+        if merged and left <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], right)
+        else:
+            merged.append([left, right])
+    return merged
+
+
 def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *, goals=()):
     now = moment(reference_time)
     start = datetime.combine(calendar_date.fromisoformat(day),time.min,tzinfo=now.tzinfo)
     end = start+timedelta(days=1)
     if budget_minutes is not None and (type(budget_minutes) is not int or budget_minutes<1):
         raise ValueError('可用分鐘需為正整數。')
-    merged = []
-    for begin,finish in sorted((max(moment(s['start_at']),start,now),min(moment(s['end_at']),end)) for s in availability):
-        if finish<=begin:
-            continue
-        if merged and begin<=merged[-1][1]:
-            merged[-1][1]=max(merged[-1][1],finish)
-        else:
-            merged.append([begin,finish])
+    availability = list(availability)
+    merged = registered_intervals(availability, max(start, now), end)
     available = sum(int((b-a).total_seconds()//60) for a,b in merged)
     capacity = min(available,budget_minutes) if budget_minutes is not None else available
     remaining = capacity
@@ -326,6 +334,21 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
                               remaining_after_plan=needed-minutes,
                               deadline_at_risk=bool(minutes<needed and ready['deadline'] and moment(ready['deadline'])<end),
                               late=bool(ready['deadline'] and moment(segments[-1]['end_at'])>moment(ready['deadline'])),reason=reason))
+    for item in unscheduled:
+        if item['deadline'] and moment(item['deadline']) >= end:
+            # An upper bound, not a future schedule: tasks share these slots,
+            # dependencies may still require work, and today's plan is not execution.
+            future_start = max(end, now)
+            future = registered_intervals(availability, future_start, moment(item['deadline']))
+            minutes = sum(int((b-a).total_seconds()//60) for a,b in future)
+            needed = item['remaining_minutes']
+            item['future_capacity'] = dict(
+                start_at=future_start.isoformat(), end_at=item['deadline'],
+                registered_minutes=minutes, needed_minutes=needed,
+                status='insufficient_registered_time' if needed is not None and minutes < needed else 'not_verified')
+    recorded = [{key: item.get(key) for key in ('task_id', 'title', 'status',
+                'completed_minutes', 'remaining_minutes', 'progress_note')} for item in items.values()]
     return dict(date=day,reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
                 time_budget_minutes=budget_minutes,available_minutes=available,total_minutes=capacity-remaining,
-                remaining_minutes=remaining,scheduled=scheduled,unscheduled=unscheduled)
+                remaining_minutes=remaining,scheduled=scheduled,unscheduled=unscheduled,
+                recorded_progress=recorded)
