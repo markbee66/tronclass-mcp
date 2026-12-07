@@ -65,6 +65,34 @@ def saved_update_receipt(updates):
     return '\n\n'.join(sections)
 
 
+def validate_task_targets(actions, state, previous_focus, question):
+    """Reject ambiguous targets; never substitute another ID or operation."""
+    tasks = {task['task_id']: task for task in state['tasks']}
+    confirmed = None
+    if previous_focus.get('confirmed'):
+        candidate = previous_focus['candidates'][0]
+        if candidate['type'] == 'task':
+            confirmed = candidate['entity_id']
+    for action in actions:
+        if action['tool'] not in {'update_task_progress','update_personal_task','set_task_status'}:
+            continue
+        task_id = action['arguments']['task_id']
+        task = tasks.get(task_id)
+        if task is None:
+            continue  # The server validates existence and rolls back the batch.
+        duplicates = [item for item in tasks.values() if item['title'] == task['title']]
+        if len(duplicates) < 2:
+            continue
+        # Check an explicit identifier, not natural-language field values.
+        explicit_ids = {item['task_id'] for item in duplicates if re.search(
+            r'(?<![A-Za-z0-9_-])'+re.escape(item['task_id'])+r'(?![A-Za-z0-9_-])', question)}
+        allowed = task_id in explicit_ids if explicit_ids else task_id == confirmed
+        if not allowed:
+            options = '；'.join(f"{item['title']}：{item['task_id']}" for item in duplicates)
+            raise ModelError('存在同名待辦，模型選擇的目標尚未獲確認。本輪未保存任何變更。'
+                             '請用完整任務編號指定要更新哪一件。'+options)
+
+
 def read_plan_object(text):
     try:
         value=json.loads(text)
@@ -100,6 +128,7 @@ calls目錄列出查詢工具；寫入操作另外列在actions schema，不能�
 actions 列出實際要保存的操作。讀取問題、假設情境、否定命令、缺少必要資訊或項目有歧義時，actions 為空並詢問。
 進度更新使用update_task_progress，四個欄位都需輸出；未要求變更的欄位填null，不得以舊值或原估相減猜測。一般名稱、期限、重要性與前置關係用update_personal_task。學習目標用save_learning_goal。
 新增與編輯使用 learning_state 中的 task_id、goal_id、slot_id；不同任務不得混用，沒有資料時不得虛構 ID。
+同名待辦的追問應沿用previous_focus已確認的任務ID，不得因較早聊天提過另一筆就換回去；若要改另一筆，請使用者明確提供完整ID。新增成功後，系統會用工具實際回傳的ID保存焦點。
 實際進度由學生提供；安排過時間不等於完成，也不能僅按已投入分鐘推定剩餘工時。只改已做工時時保留原剩餘估計並提示待確認。
 只有明確提供剩餘工時才能更新 remaining_minutes，已做分鐘保存到 completed_minutes。標記完成才使用 done。
 新增課程作業用 import_course_task，須核對 course_work 的官方公告並有學生提供的工時與有效期限；資料不足先詢問。

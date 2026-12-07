@@ -15,9 +15,10 @@ from tronclass.llm import ModelError
 from tronclass.mcp_bridge import McpGateway, McpHost
 from tronclass.planning import PLANNING_TOOLS, revision
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, action_schema, mutation_requested,
-                                      parse_actions, saved_update_receipt, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
+                                      parse_actions, saved_update_receipt, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION,
+                                      validate_task_targets)
 from tronclass.system1 import System1Assistant, is_pure_greeting
-from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus
+from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus, focus_from_task_updates
 
 
 TOOL_DESCRIPTIONS = {**DATASETS, **PLANNING_TOOLS}
@@ -226,10 +227,12 @@ class CourseAssistant(System1Assistant):
         focus = resolve_focus(decode_plan(completion.text), previous_focus, entities)
         updates = []
         if actions:
+            validate_task_targets(actions, editable_state, previous_focus, request.question)
             receipt = await gateway.call('apply_learning_updates', {
                 'updates':actions, 'expected_revision':revision(editable_state),
                 'mutation_id':sha256(serialize_snapshot({'student':request.student_id, 'operation_id':request.operation_id}))})
             updates = receipt['updates']
+            focus = focus_from_task_updates(updates, focus)
 
         sources = []
         tool_results = []
