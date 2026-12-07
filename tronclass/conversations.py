@@ -146,6 +146,16 @@ class ConversationRepository:
             self._room(con, room_id, revision)
             con.execute("UPDATE rooms SET name=?,updated_at=?,revision=revision+1 WHERE id=?", (name, now(), room_id))
 
+    def set_focus(self, room_id, revision, focus):
+        """A user selection changes only this room's conversational target."""
+        from tronclass.dialogue import validate_focus
+        encoded = json.dumps(validate_focus(focus), ensure_ascii=False, allow_nan=False)
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            self._room(con, room_id, revision)
+            con.execute("UPDATE rooms SET focus=?,updated_at=?,revision=revision+1 WHERE id=?",
+                        (encoded, now(), room_id))
+
     def clear(self, room_id, revision):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")

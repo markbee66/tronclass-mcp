@@ -3,6 +3,7 @@
 import json
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import streamlit as st
 
@@ -15,7 +16,7 @@ from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
 from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
-from tronclass.chat_ui import render_rooms, restore_committed_turn
+from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
 
 st.set_page_config(page_title="TronClass 課業助理", page_icon="📚", layout="wide")
@@ -376,11 +377,14 @@ def main():
                 st.warning("已要求關閉思考，但服務仍回傳思考內容；目前 Ollama 版本或模型可能不支援此設定。")
             if latest["metadata"].get("finish_reason") == "length":
                 st.warning("模型回報回答未完成（length）。請取消或提高自訂輸出上限，並檢查剩餘上下文；調整後重新提問。此狀況已記錄於匯出結果。")
-            if latest["sources"] or latest["tool_calls"]:
+            if latest["sources"] or latest["tool_calls"] or meta.get('updates'):
                 with st.expander("來源與工具紀錄"):
                     st.json({"sources": latest["sources"], "tool_calls": latest["tool_calls"]})
                     if meta.get("mcp"):
                         st.json(meta["mcp"])
+                    st.json({'本輪保存結果':meta.get('updates',[]),
+                             '完整工具回傳':meta.get('tool_results',[]),
+                             '模型階段紀錄':meta.get('stages',[])})
             st.download_button(
                 "下載對話與執行紀錄（JSON）",
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),
@@ -426,6 +430,10 @@ def main():
             if st.button("放棄未儲存的回答"):
                 del pending_turns[room["id"]]
                 st.rerun()
+        try:
+            render_task_choice(conversations, room, planner_state['tasks'], disabled=bool(pending))
+        except ConversationError as exc:
+            st.error(str(exc))
         question = st.chat_input("例如：資料結構作業三什麼時候截止？", disabled=not can_chat or bool(pending))
         if st.session_state.failed_question and st.button("重新送出上一題", disabled=not can_chat):
             question = st.session_state.failed_question
@@ -438,8 +446,12 @@ def main():
             if latest_room["revision"] != room["revision"]:
                 st.error("此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。")
                 st.stop()
+            operations = st.session_state.setdefault('_learning_operations', {})
+            operation_key = (question, latest_room['revision'])
+            if operations.get(room['id'], {}).get('key') != operation_key:
+                operations[room['id']] = {'key': operation_key, 'id': uuid4().hex}
             request = AnswerRequest(question, settings.student_id, settings.reference_time,
-                                    history=latest_room["messages"], focus=latest_room["focus"])
+                                    history=latest_room["messages"], focus=latest_room["focus"], operation_id=operations[room["id"]]["id"])
             with st.chat_message("user"):
                 st.markdown(question)
             try:
@@ -467,6 +479,7 @@ def main():
                     st.rerun()
                 restore_committed_turn(latest_room, safe_question, safe_answer, record, safe_focus)
                 st.session_state.failed_question = None
+                st.session_state.get('_learning_operations', {}).pop(room['id'], None)
                 st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                 st.session_state.pending_answer_scroll = st.session_state.chat_scroll_revision
                 st.rerun()

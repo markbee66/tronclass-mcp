@@ -85,3 +85,15 @@ def resolve_focus(plan, previous, catalog):
                 # its course annotation. Assignment/course mismatches still fail.
                 candidate["course_id"] = tasks[candidate["entity_id"]]["course_id"]
     return validate_focus(focus, catalog)
+
+
+def focus_from_task_updates(updates, fallback):
+    """Successful tool results identify created/edited tasks, not their names."""
+    candidates = {}
+    for update in updates:
+        if 'task_id' in update:
+            candidates[update['task_id']] = {'type':'task', 'course_id':update.get('course_id'),
+                                             'entity_id':update['task_id']}
+    if not candidates:
+        return fallback
+    return validate_focus({'candidates':list(candidates.values()), 'confirmed':len(candidates)==1})
