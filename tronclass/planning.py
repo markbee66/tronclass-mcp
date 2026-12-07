@@ -13,12 +13,31 @@ from tronclass.config import ROOT
 STATUSES = {"pending": "待辦", "in_progress": "進行中", "waiting": "等待中", "done": "已完成"}
 IMPORTANCE = {1: "低", 2: "中", 3: "高"}
 PLANNING_TOOLS = {
-    "personal_tasks": "目前學生登錄的個人、課程與小組待辦，包含預估與剩餘工時、進度、截止時間、重要性及前置任務",
+    "personal_tasks": "目前學生登錄的個人、課程與小組待辦；remaining_minutes 是已保存的目前剩餘工時估計，completed_minutes 是已記錄投入；另含期限、重要性及前置任務",
     "availability": "目前學生的可用時段，可依日期篩選",
     "learning_goals": "目前學生保存的學習目標、優先程度及關聯課程",
     "task_plan": "根據剩餘工時、可用時段、截止時間、學習目標及前置任務產生預計安排，允許先做部分工作；不代表實際完成",
     "course_work": "課程作業與目前學生繳交狀態、官方公告及已登錄待辦的對應，匯入前核對最新期限與繳交方式",
     "grade_overview": "依已公布分項配分計算實得分數與已公布比例，兩者分開，不把未公布成績當零分",
+}
+
+# The same saved fields appear in task lists and plan items. Predictions use
+# separate fields; the plan's top-level remaining_minutes is a budget balance.
+TASK_FIELD_SEMANTICS = {
+    'estimated_minutes': dict(value_kind='saved_estimate', description='已保存的原始預估總工時，單位分鐘。'),
+    'completed_minutes': dict(value_kind='saved_actual', description='已保存的實際投入分鐘數；零僅表示未記錄投入。'),
+    'remaining_minutes': dict(value_kind='saved_estimate', description='已保存的目前剩餘工時估計，單位分鐘；不是照排程執行後的預測，也不是未保存資料。'),
+    'progress_note': dict(value_kind='saved_note', description='已保存的剩餘工作說明。'),
+    'status': dict(value_kind='saved_status', description='已保存的任務狀態；是否標記完成以此欄位為準。'),
+}
+PLAN_FIELD_SEMANTICS = {
+    'remaining_minutes': dict(value_kind='unused_plan_budget', description='本次排程尚未分配的可用分鐘，不是任務剩餘工時。'),
+    **{f'{collection}[].{field}': semantics
+       for collection in ('scheduled', 'unscheduled', 'recorded_progress')
+       for field, semantics in TASK_FIELD_SEMANTICS.items()
+       if collection != 'recorded_progress' or field != 'estimated_minutes'},
+    'scheduled[].minutes': dict(value_kind='plan_allocation', description='本次預計投入分鐘，尚未記錄為實際投入。'),
+    'scheduled[].remaining_after_plan': dict(value_kind='plan_prediction', description='假設照計畫執行後的預測剩餘分鐘；沒有改寫任務已保存的 remaining_minutes。'),
 }
 
 
@@ -351,4 +370,4 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
     return dict(date=day,reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
                 time_budget_minutes=budget_minutes,available_minutes=available,total_minutes=capacity-remaining,
                 remaining_minutes=remaining,scheduled=scheduled,unscheduled=unscheduled,
-                recorded_progress=recorded)
+                recorded_progress=recorded,field_semantics=PLAN_FIELD_SEMANTICS)

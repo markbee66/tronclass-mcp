@@ -58,7 +58,7 @@ def render_plan(plan):
     else:
         lines.append('沒有未安排的待辦。')
     lines += ['', '**目前已保存的實際進度**', '',
-              '| 任務 | 已記錄投入 | 實際剩餘 | 狀態 | 剩餘工作說明 |',
+              '| 任務 | 已記錄投入 | 已保存剩餘估計 | 狀態 | 剩餘工作說明 |',
               '| --- | --- | --- | --- | --- |']
     for item in plan['recorded_progress']:
         lines.append(f'| {identity(item)} | {item["completed_minutes"]} 分鐘 | '
