@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tronclass.config import ROOT
+from tronclass.task_presentation import task_labels
 
 STATUSES = {"pending": "待辦", "in_progress": "進行中", "waiting": "等待中", "done": "已完成"}
 IMPORTANCE = {1: "低", 2: "中", 3: "高"}
@@ -28,7 +29,7 @@ TASK_FIELD_SEMANTICS = {
     'completed_minutes': dict(value_kind='saved_actual', description='已保存的實際投入分鐘數；零僅表示未記錄投入。'),
     'remaining_minutes': dict(value_kind='saved_estimate', description='已保存的目前剩餘工時估計，單位分鐘；不是照排程執行後的預測，也不是未保存資料。'),
     'progress_note': dict(value_kind='saved_note', description='已保存的剩餘工作說明。'),
-    'status': dict(value_kind='saved_status', description='已保存的任務狀態；是否標記完成以此欄位為準。'),
+    'status': dict(value_kind='saved_status', description='已保存的任務狀態；pending 表示待辦、尚未標記完成，不能證明從未開始；是否標記完成以此欄位為準。'),
 }
 PLAN_FIELD_SEMANTICS = {
     'remaining_minutes': dict(value_kind='unused_plan_budget', description='本次排程尚未分配的可用分鐘，不是任務剩餘工時。'),
@@ -344,7 +345,9 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
         if minutes==needed:
             complete.add(ready['task_id'])
         matches=goal_matches(ready)
-        reason=f'依截止時間、前置鏈急迫性及重要性{IMPORTANCE[ready["importance"]]}安排；前置工作在計畫中可先完成。'
+        reason=f'在本次可執行任務中，依截止時間、前置鏈急迫性及重要性{IMPORTANCE[ready["importance"]]}安排。'
+        if ready['dependencies']:
+            reason+='前置工作僅預計在本計畫中先完成，實際狀態尚未改變。'
         if matches:
             reason+='關聯學習目標：'+'、'.join(g['title'] for g in matches)+'。'
         if minutes<needed:
@@ -370,4 +373,6 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
     return dict(date=day,reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
                 time_budget_minutes=budget_minutes,available_minutes=available,total_minutes=capacity-remaining,
                 remaining_minutes=remaining,scheduled=scheduled,unscheduled=unscheduled,
-                recorded_progress=recorded,field_semantics=PLAN_FIELD_SEMANTICS)
+                recorded_progress=recorded,field_semantics=PLAN_FIELD_SEMANTICS,
+                display_names=task_labels(items.values()),
+                ordering_scope='在各步驟可執行的任務中排序；等待中或前置條件未滿足的任務可能截止更早，不能把排第一解釋為全部待辦中截止最早。')

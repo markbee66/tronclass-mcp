@@ -16,7 +16,7 @@ from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
 from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
-from tronclass.chat_ui import render_rooms, restore_committed_turn
+from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
 
 st.set_page_config(page_title="TronClass 課業助理", page_icon="📚", layout="wide")
@@ -430,6 +430,10 @@ def main():
             if st.button("放棄未儲存的回答"):
                 del pending_turns[room["id"]]
                 st.rerun()
+        try:
+            render_task_choice(conversations, room, planner_state['tasks'], disabled=bool(pending))
+        except ConversationError as exc:
+            st.error(str(exc))
         question = st.chat_input("例如：資料結構作業三什麼時候截止？", disabled=not can_chat or bool(pending))
         if st.session_state.failed_question and st.button("重新送出上一題", disabled=not can_chat):
             question = st.session_state.failed_question

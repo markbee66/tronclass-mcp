@@ -9,13 +9,15 @@ from tronclass.fingerprints import sha256
 from tronclass.llm import ModelError
 from tronclass.mcp_bridge import call_mcp
 from tronclass.planning import IMPORTANCE, STATUSES
+from tronclass.task_presentation import task_labels
 
 
 def render_plan(plan):
+    labels = plan.get('display_names') or task_labels([*plan['scheduled'], *plan['unscheduled']])
     st.write(f"已安排 {plan['total_minutes']} 分鐘，可用時段共 {plan['available_minutes']} 分鐘。")
     st.caption(plan["scope"])
     for number, task in enumerate(plan["scheduled"], 1):
-        st.markdown(f"**{number}. {task['title']} · {task['minutes']} 分鐘**")
+        st.markdown(f"**{number}. {labels[task['task_id']]} · {task['minutes']} 分鐘**")
         for segment in task["segments"]:
             start = datetime.fromisoformat(segment["start_at"]).strftime("%H:%M")
             finish = datetime.fromisoformat(segment["end_at"]).strftime("%H:%M")
@@ -31,7 +33,7 @@ def render_plan(plan):
         st.info("目前沒有可安排的任務，請確認可用時段、預估工時與前置任務。")
     if plan["unscheduled"]:
         with st.expander("本次未安排的任務"):
-            st.dataframe([{"任務": item["title"], "原因": item["reason"]} for item in plan["unscheduled"]],
+            st.dataframe([{"任務": labels[item['task_id']], "原因": item["reason"]} for item in plan["unscheduled"]],
                          hide_index=True, width="stretch")
 
 
@@ -39,13 +41,13 @@ def render_planner(settings, state, *, mcp_host=None):
     reference = datetime.fromisoformat(settings.reference_time)
     st.subheader("我的待辦與可用時段")
     st.caption("初始資料為模擬情境，新增內容會儲存在本機。規劃使用左側設定的情境時間。")
-    labels = {task["task_id"]: task["title"] for task in state["tasks"]}
+    labels = task_labels(state['tasks'])
     st.dataframe([{
-        "任務": task["title"], "來源": {"personal": "個人", "group": "小組", "course": "課程"}[task["source"]],
+        "任務": labels[task['task_id']], "來源": {"personal": "個人", "group": "小組", "course": "課程"}[task["source"]],
         "預估分鐘": task["estimated_minutes"], "重要性": IMPORTANCE[task["importance"]],
         "已做分鐘": task.get('completed_minutes',0), "剩餘分鐘": task.get('remaining_minutes'),
         "截止時間": task["deadline"], "狀態": STATUSES[task["status"]],
-        "前置任務": "、".join(labels.get(key, key) for key in task["dependencies"]),
+        "前置任務": "、".join(labels.get(key, '未能辨識的前置任務') for key in task["dependencies"]),
     } for task in state["tasks"]], hide_index=True, width="stretch")
 
     with st.expander("新增待辦"):

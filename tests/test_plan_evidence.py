@@ -91,15 +91,17 @@ def test_pure_plan_renders_actual_mcp_evidence_without_a_second_model_explanatio
     assert result.metadata['updates'] == []
     assert result.tool_calls[0]['tool'] == 'task_plan'
     assert repo.state() == before
-    for text in ('18:00', '18:45', '19:00', 'P01', 'P02', 'P03', 'P04', 'P05',
+    for text in ('18:00', '18:45', '19:00', '整理小組報告資料', '製作小組報告投影片', '完成資料結構練習', '等待組員回傳訪談紀錄', '閱讀課程公告',
                  '30', '還有最後兩題', '部分', '本輪未修改', '0 分鐘', '60 分鐘',
                  '不能保證', '未記錄投入'):
         assert text in result.answer
     assert '尚無任何實際完成' not in result.answer
     assert '明天一定來得及' not in result.answer
-    assert '| P03：完成資料結構練習 | 0 分鐘 | 75 分鐘 | 待辦 |' in result.answer
-    assert f'| {logged["task_id"]}：測試統計練習 | 30 分鐘 | 60 分鐘 | 進行中 | 還有最後兩題 |' in result.answer
-    assert '| P05：閱讀課程公告 | 0 分鐘 | 0 分鐘 | 已完成 |' in result.answer
+    assert '| 完成資料結構練習 | 0 分鐘 | 75 分鐘 | 待辦 |' in result.answer
+    assert '| 測試統計練習 | 30 分鐘 | 60 分鐘 | 進行中 | 還有最後兩題 |' in result.answer
+    assert '| 閱讀課程公告 | 0 分鐘 | 0 分鐘 | 已完成 |' in result.answer
+    assert logged['task_id'] not in result.answer
+    assert [item['task_id'] for item in result.metadata['tool_results'][0]['scheduled']] == ['P01', 'P03']
     assert all(stage['stage'] == 'planning' for stage in result.metadata['stages'])
 
 

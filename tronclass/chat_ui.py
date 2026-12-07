@@ -3,6 +3,35 @@ import streamlit as st
 from collections import Counter
 
 from tronclass.conversations import ConversationError
+from tronclass.dialogue import EMPTY_FOCUS, validate_focus
+from tronclass.task_presentation import task_labels
+
+
+def render_task_choice(repo, room, tasks, *, disabled=False):
+    labels = task_labels(tasks)
+    focus = room.get('focus') or EMPTY_FOCUS
+    current = next((item['entity_id'] for item in focus['candidates']
+                    if focus['confirmed'] and item['type'] == 'task'), None)
+    if current in labels:
+        st.caption('目前任務：' + labels[current])
+    elif current:
+        st.caption('目前任務已不在待辦清單中，請重新選擇。')
+    with st.expander('選擇目前任務'):
+        st.caption('同名待辦可依剩餘工時與工作說明選擇。選定後可用「這件任務」接續操作。')
+        key = 'chat_task_choice_' + room['id']
+        options = [None, *labels]
+        if st.session_state.get(key) not in options:
+            st.session_state.pop(key, None)
+        selected = st.selectbox('目前任務', options, index=options.index(current) if current in labels else 0,
+                                format_func=lambda k: labels.get(k, '請選擇待辦'), key=key, disabled=disabled)
+        if st.button('選定任務', key='confirm_chat_task_' + room['id'], disabled=disabled or selected is None):
+            catalog = [{'type':'task', 'course_id':item.get('course_id'), 'entity_id':item['task_id']} for item in tasks]
+            chosen = next(item for item in catalog if item['entity_id'] == selected)
+            repo.set_focus(room['id'], room['revision'], validate_focus({'candidates':[chosen], 'confirmed':True}, catalog))
+            st.rerun()
+        if current and st.button('取消目前任務', key='clear_chat_task_' + room['id'], disabled=disabled):
+            repo.set_focus(room['id'], room['revision'], EMPTY_FOCUS)
+            st.rerun()
 
 
 def _reload():

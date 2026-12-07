@@ -3,6 +3,8 @@ import json
 import re
 
 from tronclass.llm import ModelError
+from tronclass.planning import IMPORTANCE, STATUSES
+from tronclass.task_presentation import task_labels
 
 
 def mutation_requested(question):
@@ -40,7 +42,7 @@ def action_schema(tools):
     return {'type': 'array', 'items': {'anyOf': variants}} if variants else {'type': 'array', 'maxItems': 0}
 
 
-def saved_update_receipt(updates):
+def saved_update_receipt(updates, *, tasks=(), courses=(), show_identifiers=False):
     """Render only confirmed storage results, without another model inference."""
     labels = {
         'title': '名稱', 'task_id': '任務編號', 'estimated_minutes': '原估分鐘',
@@ -51,16 +53,34 @@ def saved_update_receipt(updates):
         'active': '啟用', 'start_at': '時段開始', 'end_at': '時段結束', 'slot_id': '時段編號',
         'removed': '已移除',
     }
-    def display(value):
+    task_map = {item['task_id']:item for item in tasks}
+    task_map.update({item['task_id']:item for item in updates if 'task_id' in item})
+    names = task_labels(task_map.values())
+    course_names = {item['course_id']:item['name'] for item in courses}
+    identifier_fields = {'task_id', 'goal_id', 'slot_id', 'course_id'}
+    def display(key, value):
         if value is None or value == []:
             return '無'
+        if key == 'dependencies' and not show_identifiers:
+            value = [names.get(item, '未能辨識的前置任務') for item in value]
+        elif key == 'course_id' and not show_identifiers:
+            value = course_names.get(value, '已關聯課程')
+        elif key == 'status':
+            value = STATUSES.get(value, value)
+        elif key == 'importance':
+            value = IMPORTANCE.get(value, value)
+        elif key == 'source':
+            value = {'personal':'個人', 'group':'小組', 'course':'課程'}.get(value, value)
+        elif key == 'title' and 'task_id' in update:
+            value = names.get(update['task_id'], value)
         if isinstance(value, list):
             value = '、'.join(str(item) for item in value)
         return str(value).replace('|', '\\|').replace('\n', '<br>')
     sections = ['已保存以下資料（依據本輪實際保存結果）：']
     for update in updates:
         rows = ['| 項目 | 內容 |', '|---|---|']
-        rows.extend(f'| {label} | {display(update[key])} |' for key, label in labels.items() if key in update)
+        rows.extend(f'| {label} | {display(key, update[key])} |' for key, label in labels.items()
+                    if key in update and (show_identifiers or key not in identifier_fields or key == 'course_id'))
         sections.append('\n'.join(rows))
     return '\n\n'.join(sections)
 
@@ -88,9 +108,10 @@ def validate_task_targets(actions, state, previous_focus, question):
             r'(?<![A-Za-z0-9_-])'+re.escape(item['task_id'])+r'(?![A-Za-z0-9_-])', question)}
         allowed = task_id in explicit_ids if explicit_ids else task_id == confirmed
         if not allowed:
-            options = '；'.join(f"{item['title']}：{item['task_id']}" for item in duplicates)
+            names = task_labels(duplicates)
+            options = '；'.join(names[item['task_id']] for item in duplicates)
             raise ModelError('存在同名待辦，模型選擇的目標尚未獲確認。本輪未保存任何變更。'
-                             '請用完整任務編號指定要更新哪一件。'+options)
+                             '請在聊天室的「選擇目前任務」選定要處理的待辦，再提出更新。候選：'+options)
 
 
 def read_plan_object(text):
@@ -128,7 +149,7 @@ calls目錄列出查詢工具；寫入操作另外列在actions schema，不能�
 actions 列出實際要保存的操作。讀取問題、假設情境、否定命令、缺少必要資訊或項目有歧義時，actions 為空並詢問。
 進度更新使用update_task_progress，四個欄位都需輸出；未要求變更的欄位填null，不得以舊值或原估相減猜測。一般名稱、期限、重要性與前置關係用update_personal_task。學習目標用save_learning_goal。
 新增與編輯使用 learning_state 中的 task_id、goal_id、slot_id；不同任務不得混用，沒有資料時不得虛構 ID。
-同名待辦的追問應沿用previous_focus已確認的任務ID，不得因較早聊天提過另一筆就換回去；若要改另一筆，請使用者明確提供完整ID。新增成功後，系統會用工具實際回傳的ID保存焦點。
+使用者可用任務名稱或「這件任務」操作，識別碼由工具與系統保管，不要要求使用者抄寫完整ID。同名待辦的追問應沿用previous_focus已確認的任務ID，不得因較早聊天提過另一筆就換回去。缺少唯一確認對象時actions為空，列出名稱、剩餘工時與工作說明，請使用者在聊天室的「選擇目前任務」選定後再提出更新。使用者主動提供完整ID仍可使用。新增成功後，系統會用工具實際回傳的ID保存焦點。
 實際進度由學生提供；安排過時間不等於完成，也不能僅按已投入分鐘推定剩餘工時。只改已做工時時保留原剩餘估計並提示待確認。
 只有明確提供剩餘工時才能更新 remaining_minutes，已做分鐘保存到 completed_minutes。標記完成才使用 done。
 新增課程作業用 import_course_task，須核對 course_work 的官方公告並有學生提供的工時與有效期限；資料不足先詢問。

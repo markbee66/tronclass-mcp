@@ -12,6 +12,7 @@ from mcp.types import ToolAnnotations
 from tronclass.config import Settings
 from tronclass.database import CourseRepository, DATASETS
 from tronclass.planning import PLANNING_TOOLS, TASK_FIELD_SEMANTICS, PlannerRepository, build_plan, planner_path, revision
+from tronclass.task_presentation import task_labels
 
 
 def create_server(settings):
@@ -40,8 +41,9 @@ def create_server(settings):
     @server.tool(description=PLANNING_TOOLS["personal_tasks"], annotations=readonly)
     def personal_tasks(course_id: str | None = None) -> dict:
         global_scope(course_id)
+        tasks = planner.state()['tasks']
         return {"record_type":"saved_task_state", "field_semantics":TASK_FIELD_SEMANTICS,
-                "records": planner.state()["tasks"]}
+                "records": tasks, "display_names":task_labels(tasks)}
 
     @server.tool(description=PLANNING_TOOLS["availability"], annotations=readonly)
     def availability(course_id: str | None = None, date: str | None = None) -> dict:
