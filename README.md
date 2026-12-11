@@ -111,7 +111,7 @@ $env:OLLAMA_MODEL = "填入 ollama list 顯示的完整名稱"
 .venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-模型HTTP串接集中在`tronclass/llm.py`，問答流程在`tronclass/assistant.py`，基本回答指示在`prompts/system1.txt`。前端透過`tronclass/factory.py`呼叫共用契約。正式AI題組已整理為`evaluation/cases.acceptance.json`共20題，人工判分與Verification Log見`docs/learning-verification.md`；真實模型重複測試與正確率尚待執行。原有3題示例仍保留。
+模型HTTP串接集中在`tronclass/llm.py`，問答流程在`tronclass/assistant.py`，基本回答指示在`prompts/system1.txt`。前端透過`tronclass/factory.py`呼叫共用契約。正式AI題組已整理為`evaluation/cases.acceptance.json`共20題，第二輪新增`evaluation/cases.round2.json`共14題；人工判分與Verification Log見`docs/learning-verification.md`，本輪驗證報告與缺陷前後對照見`docs/verification-report-2026-12.md`、`docs/defect-comparisons.md`。真實模型重複測試與正確率尚待執行。原有3題示例仍保留。
 
 ## 共用學校虛擬機的 Ollama API
 
@@ -452,6 +452,10 @@ print(result.answer)
 .venv\Scripts\python.exe -m evaluation.run --dry-run
 ```
 
+dry-run 印出提示、初始資料與題組的 SHA-256（`prompt_sha256`、`context_sha256`、`cases_sha256`）。正式執行時可加上 `--expect-prompt-sha` 與 `--expect-context-sha`，填完整 hash 或至少前 8 碼；不符時會在呼叫模型之前停止，避免把不同條件的結果混在一起比較。規劃資料庫不是全新的（例如上一輪測試寫入過）時，`context_sha256` 也會不同。
+
+題組：`cases.acceptance.json` 是原有的 20 題正式驗收；`cases.round2.json` 是第二輪的 14 題，涵蓋工作負擔、澄清、數值核對、回顧、注入與查無資料。round2 最後兩題會寫入進度，執行前請改用全新的 `TRONCLASS_PLANNER_DB_PATH`。完整步驟見 `docs/verification-report-2026-12.md`。
+
 使用 Ollama 時，依模型設定執行：
 
 ```powershell
@@ -470,8 +474,18 @@ $env:OLLAMA_MODEL = "你們固定的模型名稱"
 - 可見資料、prompt、完整 messages 的 SHA-256，以及服務回傳的 token usage／finish reason。
 - 路徑（`greeting`／`direct`／`tools`／`updates`）、是否呼叫模型、分階段回應及實際請求次數、思考模式、資料準備與模型往返秒數。`updates`代表保存成功後直接產生確認表，不再呼叫回答模型。dry-run 將未知的 `model_calls` 記為 null，並列出 `model_calls_min`、`model_calls_max`。
 - 執行錯誤、人工正誤欄位及備註。連線錯誤記為 error，**不算 AI 回答錯誤**。
+- 每列都有本次執行的條件：`run_context_sha256`、`run_prompt_sha256`、`cases_sha256`、`model_digest`。連本機 Ollama 時，`model_digest` 取自 `/api/tags`；遠端連線不查詢，一律留空。
+- `planner_changed`：該次回答前後的規劃資料是否改變。不應寫入的題目若出現 `True`，表示有不該發生的寫入，即使回答聲稱沒有修改。空白代表當次無法讀取。
 
 CSV 的 `human_correct`、`review_notes` 供整理 Verification Log；目前不做關鍵字自動判分，也不把 HTTP 成功當正確。請先人工標記有效回答，再以相同題目和標準比較 System 1 / System 2。
+
+`human_correct` 填 `correct`、`partial`、`incorrect`、`undecidable`（也可填 正確、部分正確、錯誤、無法判斷）；尚未判分的留空。判分完成後產生 Markdown 報告：
+
+```powershell
+.venv\Scripts\python.exe -m evaluation.score results\run_name.csv --output results\run_name.md
+```
+
+報告包含執行條件、各題每次的結果、依類別的正確率、資料變動、耗時（總計、模型往返、準備、讀取工具、查詢工具、寫入的中位數與 P90），以及服務實際回報的 token 用量。正確率＝正確 ÷（正確＋部分正確＋錯誤）；執行錯誤、無法判斷與未判分都不計入分母，未判分的筆數會另外標示。同一個 CSV 混有不同模型、思考模式或 hash 時，報告會提醒不能直接合併比較。沒有 `--output` 時印在畫面上；指定的輸出檔已存在時不會覆寫。
 
 正式測試請額外留存 `ollama list`、`ollama show <模型>` 的輸出與模型 digest；名稱或 tag 本身不能保證權重沒有改變。temperature 0 與固定 seed 也不保證跨版本／硬體完全一致。
 
