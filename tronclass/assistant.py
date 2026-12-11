@@ -19,6 +19,7 @@ from tronclass.task_presentation import task_labels
 from tronclass.workload_view import render_workload
 from tronclass.evidence import call_evidence, evidence_notice, failure_answer, unmatched_mentions
 from tronclass.plan_recall import plan_index, recall_answer, validate_saved_plans
+from tronclass.agents import RoleGateway, Trace
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded, action_schema, clarification_answer,
                                       mutation_requested, parse_actions, saved_update_receipt, verify_actions,
                                       verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
@@ -214,7 +215,10 @@ class CourseAssistant(System1Assistant):
     async def _answer_connected(self, request, started, gateway):
         conversation = [{"role": message["role"], "content": message["content"]} for message in request.history]
         conversation.append({"role": "user", "content": request.question})
-        course_data = await gateway.call("courses", {"course_id": None})
+        # Fixed roles (tronclass/agents.py): each tool call goes through the role allowed to make it.
+        trace = Trace()
+        context_tools = RoleGateway(gateway, 'context', trace)
+        course_data = await context_tools.call("courses", {"course_id": None})
         courses = [{"course_id": row["course_id"], "name": row["name"]} for row in course_data["records"]]
         available_tools = {name: tool for name, tool in gateway.tools.items() if name in TOOL_DESCRIPTIONS}
         # The query schema already defines every allowed argument. Keep all tool
@@ -226,7 +230,7 @@ class CourseAssistant(System1Assistant):
         for tool, kind, id_field in (("assignments", "assignment", "assignment_id"),
                                       ("personal_tasks", "task", "task_id")):
             if tool in available_tools:
-                rows = (await gateway.call(tool, {"course_id": None}))["records"]
+                rows = (await context_tools.call(tool, {"course_id": None}))["records"]
                 names = task_labels(rows) if kind == 'task' else {}
                 entities.extend({"type": kind, "course_id": row.get("course_id"),
                                  "entity_id": row[id_field], "title": row["title"],
@@ -239,13 +243,13 @@ class CourseAssistant(System1Assistant):
         if mutation_requested(request.question):
             if 'update_task_progress' not in gateway.tools:
                 raise ModelError('本機工具服務尚未載入新版進度工具，請重啟應用程式後重送；本輪未保存任何變更。')
-            editable_state = await gateway.call('planning_state', {})
+            editable_state = await context_tools.call('planning_state', {})
             schema['properties']['actions'] = action_schema(gateway.tools)
             schema['required'].append('actions')
             write_catalog = {name: tool.description for name, tool in gateway.tools.items() if name in WRITE_TOOL_NAMES}
             edit_instructions = '\n'+serialize_snapshot({'write_tools': write_catalog})+'\n'+ACTION_INSTRUCTIONS+'\n<learning_state>\n'+serialize_snapshot(editable_state)+'\n</learning_state>'
             if re.search('作業|課程|匯入',request.question):
-                mutation_evidence = await gateway.call('course_work', {'course_id':None})
+                mutation_evidence = await context_tools.call('course_work', {'course_id':None})
                 edit_instructions += '\n<course_work>\n'+serialize_snapshot(mutation_evidence)+'\n</course_work>'
         prompt = self.settings.prompt_path.read_text(encoding="utf-8")
         execution_context = {'preparation_tools':list(gateway.executed_tools)}
@@ -269,6 +273,8 @@ class CourseAssistant(System1Assistant):
         focus = resolve_focus(decode_plan(completion.text), previous_focus, entities)
         updates, save_checks, clarification, recall = [], [], None, None
         recall_ref = decode_plan(completion.text).get('recall_plan_ref')
+        trace.record('planner', 'plan', seconds=planning_seconds, summary={
+            'calls': len(calls), 'actions': len(actions), 'recall_plan_ref': recall_ref, 'reply': bool(answer)})
         if recall_ref is not None:
             if actions:
                 raise ModelError('回顧先前排程時不接受同時修改資料，本輪未保存任何變更。請把更新另外送出。')
@@ -278,15 +284,22 @@ class CourseAssistant(System1Assistant):
                       'skipped_calls': calls}
             calls, focus = [], previous_focus
         if actions:
+            guard = {'actions': [action['tool'] for action in actions],
+                     'targets': [action['arguments']['task_id'] for action in actions if action['arguments'].get('task_id')]}
+            guard_started = time.perf_counter()
             try:
                 verify_actions(actions, editable_state, previous_focus, request.question)
             except ClarificationNeeded as exc:
                 # Ask instead of saving or querying; the room keeps its earlier focus.
+                trace.record('write_guard', 'verify', decision='denied', seconds=time.perf_counter() - guard_started,
+                             summary={**guard, 'result': 'clarification', 'reason': str(exc)})
                 clarification, calls = exc, []
                 focus = clarification_focus(exc, previous_focus, entities)
                 answer = clarification_answer(exc, editable_state['tasks'])
             else:
-                receipt = await gateway.call('apply_learning_updates', {
+                trace.record('write_guard', 'verify', seconds=time.perf_counter() - guard_started,
+                             summary={**guard, 'result': 'verified'})
+                receipt = await RoleGateway(gateway, 'writer', trace).call('apply_learning_updates', {
                     'updates':actions, 'expected_revision':revision(editable_state),
                     'mutation_id':sha256(serialize_snapshot({'student':request.student_id, 'operation_id':request.operation_id}))})
                 updates = receipt['updates']
@@ -296,10 +309,11 @@ class CourseAssistant(System1Assistant):
         sources = []
         tool_results = []
         evidence = {'calls': [], 'unmatched_mentions': unmatched_mentions(request.question, entities)}
+        retriever = RoleGateway(gateway, 'retriever', trace)
         for call in calls:
             tool, course_id = call["tool"], call["course_id"]
             try:
-                data = await gateway.call(tool, {key: value for key, value in call.items() if key != "tool"})
+                data = await retriever.call(tool, {key: value for key, value in call.items() if key != "tool"})
             except ModelError as exc:
                 # Keep going so every failure is reported; the answer model is skipped below.
                 evidence['calls'].append(call_evidence(call, error=str(exc)))
@@ -342,6 +356,8 @@ class CourseAssistant(System1Assistant):
             model_seconds += answering_seconds
             stages.append({"stage": "answering", "model": completion.model, **completion.metadata, 'request_seconds':round(answering_seconds,4)})
             answer = completion.text
+            trace.record('answerer', 'answer', seconds=answering_seconds,
+                         summary={'context_sha256': sha256(context), 'characters': len(answer)})
 
         if updates:
             receipt_text = saved_update_receipt(updates, tasks=editable_state['tasks'], courses=courses,
@@ -350,6 +366,15 @@ class CourseAssistant(System1Assistant):
         notice = '' if clarification or recall or failed or rendered else evidence_notice(evidence)
         if notice:
             answer = f'{answer}\n\n{notice}'
+        for action, summary, done in (
+                ('clarification', {'candidates': len(clarification.candidates) if clarification else 0}, clarification),
+                ('recall', recall or {}, recall),
+                ('tool_failure', {'failed': [c['tool'] for c in evidence['calls'] if c['status'] == 'failed']}, failed),
+                (rendered_source(calls) if rendered else '', {'tools': [c['tool'] for c in calls]}, rendered),
+                ('receipt', {'saved': len(updates), 'checks': len(save_checks)}, updates),
+                ('evidence_notice', {}, notice)):
+            if done:
+                trace.record('renderer', action, summary=summary)
 
         total = time.perf_counter() - started
         return AnswerResult(
@@ -366,7 +391,7 @@ class CourseAssistant(System1Assistant):
                                   ("recalled_plan" if recall['answer_number'] else "recall_missing") if recall else
                                   "tool_failure" if failed else rendered_source(calls) if rendered else
                                   "saved_updates" if updates and not calls else "model"),
-                "save_checks": save_checks, "evidence": evidence, "recall": recall,
+                "save_checks": save_checks, "evidence": evidence, "recall": recall, "collaboration": trace.steps,
                 "clarification": ({"candidate_task_ids": [task['task_id'] for task in clarification.candidates]}
                                   if clarification else None),
                 "show_identifiers":show_identifiers, "execution_context":execution_context,

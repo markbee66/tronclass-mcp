@@ -154,7 +154,7 @@ def render_record(result, number):
     """Every answer keeps its own summary and evidence; raw JSON stays available but folded."""
     st.caption(run_summary(result))
     meta = result["metadata"]
-    if not (result["sources"] or result["tool_calls"] or meta.get("updates")):
+    if not (result["sources"] or result["tool_calls"] or meta.get("updates") or meta.get("collaboration")):
         return
     with st.expander(tr("來源與工具紀錄（第 {number} 則回答）", number=number)):
         if result["sources"]:
@@ -170,10 +170,18 @@ def render_record(result, number):
         if meta.get("updates"):
             st.markdown(f"**{tr('本輪保存結果')}**")
             st.json(meta["updates"], expanded=False)
+        if meta.get("collaboration"):
+            st.markdown(f"**{tr('協作紀錄')}**")
+            st.caption(tr("依固定順序執行的角色；只有 planner 與 answerer 是模型請求。拒絕的呼叫不會送到工具服務。"))
+            st.dataframe([{tr("角色"): step["role"], tr("動作"): step["action"], tr("工具"): step["tool"] or "—",
+                           tr("決策"): step["decision"], tr("結果"): step["outcome"],
+                           tr("耗時（秒）"): step["seconds"],
+                           tr("摘要"): json.dumps(step["summary"], ensure_ascii=False)}
+                          for step in meta["collaboration"]], hide_index=True, width="stretch")
         st.markdown(f"**{tr('完整紀錄')}**")
         st.json({"sources": result["sources"], "tool_calls": result["tool_calls"], "mcp": meta.get("mcp"),
                  "updates": meta.get("updates", []), "tool_results": meta.get("tool_results", []),
-                 "stages": meta.get("stages", [])}, expanded=False)
+                 "stages": meta.get("stages", []), "collaboration": meta.get("collaboration", [])}, expanded=False)
 
 
 def scroll_chat_to_bottom(revision, *, waiting=False):

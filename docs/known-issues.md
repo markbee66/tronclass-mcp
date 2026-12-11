@@ -1,5 +1,11 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：代理協作角色與協作紀錄
+
+新增`tronclass/agents.py`，把既有流程定義成七個角色（context、planner、write_guard、writer、retriever、answerer、renderer），以`RoleGateway`依角色檢查工具權限：retriever只能用伺服器標示`read_only_hint`的工具，writer只能用保存工具，模型角色沒有工具。越權呼叫記為denied、不送到伺服器。`Trace`記錄每一步的角色、動作、工具、決策、結果、耗時與摘要，順序倒退時中止；結果存於`metadata.collaboration`，網頁「來源與工具紀錄」新增「協作紀錄」表，JSON匯出也包含。
+
+沒有新增模型請求、重試或提示內容，prompt hash不變。`tests/test_project_scenario.py`用腳本化假模型跑完整專題情境並逐輪檢查；真實模型的同一情境仍需手動執行。說明見`docs/agent-collaboration.md`。
+
 ## 2026-12-11：聊天與表單的排程顯示一致
 
 `build_plan`的結果新增`capacity`：以`task_capacity`對每項未完成待辦做截止前容量檢查（與工作負擔分析、待辦表「風險」欄及頁首同一規則）。`plan_view`把排程風險（late、deadline_at_risk）與容量風險（逾期、截止前時間不足並列出缺幾分鐘）合併到「風險」欄，未安排的任務也加上「風險」欄；所有有風險的列另列「風險提醒」。新增`legend`欄位說明，區分預測、已保存資料、分析與排程規則。

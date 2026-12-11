@@ -170,6 +170,14 @@ EN = {
     "參數": "Arguments",
     "本輪保存結果": "Saved in this turn",
     "完整紀錄": "Full record",
+    "協作紀錄": "Collaboration log",
+    "依固定順序執行的角色；只有 planner 與 answerer 是模型請求。拒絕的呼叫不會送到工具服務。":
+        "Roles run in a fixed order; only planner and answerer are model requests. Denied calls never reach the tool service.",
+    "動作": "Action",
+    "決策": "Decision",
+    "結果": "Outcome",
+    "耗時（秒）": "Time (s)",
+    "摘要": "Summary",
 
     # Chat rooms and task choice
     "聊天室": "Chats",
