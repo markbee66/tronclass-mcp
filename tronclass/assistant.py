@@ -17,11 +17,20 @@ from tronclass.planning import PLANNING_TOOLS, revision
 from tronclass.plan_response import render_plan
 from tronclass.task_presentation import task_labels
 from tronclass.workload_view import render_workload
-from tronclass.learning_actions import (ACTION_INSTRUCTIONS, action_schema, mutation_requested,
-                                      parse_actions, saved_update_receipt, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION,
-                                      validate_task_targets)
+from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded, action_schema, clarification_answer,
+                                      mutation_requested, parse_actions, saved_update_receipt, verify_actions,
+                                      verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
 from tronclass.system1 import System1Assistant, is_pure_greeting
 from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus, focus_from_task_updates
+
+
+def clarification_focus(error, previous_focus, catalog):
+    """Keep a confirmed focus; otherwise remember the candidates, unconfirmed, for the follow-up."""
+    if previous_focus.get('candidates') or not error.candidates:
+        return previous_focus
+    candidates = [{'type': 'task', 'course_id': task.get('course_id'), 'entity_id': task['task_id']}
+                  for task in error.candidates]
+    return validate_focus({'candidates': candidates, 'confirmed': False}, catalog)
 
 
 TOOL_DESCRIPTIONS = {**DATASETS, **PLANNING_TOOLS}
@@ -247,14 +256,22 @@ class CourseAssistant(System1Assistant):
         show_identifiers = decode_plan(completion.text).get('show_identifiers', False)
         actions = parse_actions(completion.text, request.question, gateway.tools)
         focus = resolve_focus(decode_plan(completion.text), previous_focus, entities)
-        updates = []
+        updates, save_checks, clarification = [], [], None
         if actions:
-            validate_task_targets(actions, editable_state, previous_focus, request.question)
-            receipt = await gateway.call('apply_learning_updates', {
-                'updates':actions, 'expected_revision':revision(editable_state),
-                'mutation_id':sha256(serialize_snapshot({'student':request.student_id, 'operation_id':request.operation_id}))})
-            updates = receipt['updates']
-            focus = focus_from_task_updates(updates, focus)
+            try:
+                verify_actions(actions, editable_state, previous_focus, request.question)
+            except ClarificationNeeded as exc:
+                # Ask instead of saving or querying; the room keeps its earlier focus.
+                clarification, calls = exc, []
+                focus = clarification_focus(exc, previous_focus, entities)
+                answer = clarification_answer(exc, editable_state['tasks'])
+            else:
+                receipt = await gateway.call('apply_learning_updates', {
+                    'updates':actions, 'expected_revision':revision(editable_state),
+                    'mutation_id':sha256(serialize_snapshot({'student':request.student_id, 'operation_id':request.operation_id}))})
+                updates = receipt['updates']
+                save_checks = verify_saved(actions, updates, editable_state['tasks'])
+                focus = focus_from_task_updates(updates, focus)
 
         sources = []
         tool_results = []
@@ -298,7 +315,7 @@ class CourseAssistant(System1Assistant):
 
         if updates:
             receipt_text = saved_update_receipt(updates, tasks=editable_state['tasks'], courses=courses,
-                                                show_identifiers=show_identifiers)
+                                                show_identifiers=show_identifiers, checks=save_checks)
             answer = receipt_text + ('\n\n查詢結果：\n\n' + answer if calls else '')
 
         total = time.perf_counter() - started
@@ -308,10 +325,14 @@ class CourseAssistant(System1Assistant):
             verification="尚未獨立查證", tool_calls=calls, sources=sources,
             focus=focus,
             metadata={
-                **self._metadata(request), "route": "tools" if calls else "updates" if updates else "direct", "model_called": True,
+                **self._metadata(request), "model_called": True,
+                "route": ("clarification" if clarification else "tools" if calls else "updates" if updates else "direct"),
                 "model_calls": len(stages), "stages": stages,
-                "answer_source": (rendered_source(calls) if rendered else
+                "answer_source": ("clarification" if clarification else rendered_source(calls) if rendered else
                                   "saved_updates" if updates and not calls else "model"),
+                "save_checks": save_checks,
+                "clarification": ({"candidate_task_ids": [task['task_id'] for task in clarification.candidates]}
+                                  if clarification else None),
                 "show_identifiers":show_identifiers, "execution_context":execution_context,
                 'updates':updates, 'tool_results':tool_results, 'mutation_evidence':mutation_evidence,
                 "mcp": gateway.metadata(),
