@@ -75,7 +75,7 @@ def test_saved_task_contract_reaches_answer_model_even_with_incorrect_prior_expl
     result = create_backend(settings, client=Model()).answer(AnswerRequest(
         '查詢所有「測試統計練習」，列出目前保存的工時與狀態，不要修改資料。',
         settings.student_id, settings.reference_time, history))
-    assert len(requests) == result.metadata['model_calls'] == 2
+    assert len(requests) == 2 and result.metadata['model_calls'] == 4  # each stage also has its reviewer request
     assert result.metadata['updates'] == []
     assert result.tool_calls == [{'tool':'personal_tasks','course_id':None}]
     assert repo.state() == before

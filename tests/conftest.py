@@ -21,3 +21,19 @@ def isolate_local_cloud_credentials(monkeypatch, tmp_path):
     yield
     from tronclass.mcp_host import close_mcp_hosts
     close_mcp_hosts()
+
+
+@pytest.fixture(autouse=True)
+def approving_reviewer(request, monkeypatch):
+    """Older tests script only the planner and answerer. Their reviewer agent approves, as a separate stub
+    that does not touch the scripted model's request count. Tests marked review_agent run the real flow,
+    where the test's own model also answers the reviewer requests."""
+    if request.node.get_closest_marker('review_agent'):
+        return
+    import tronclass.review
+    from tronclass.llm import Completion
+
+    class Approve:
+        def complete(self, messages, *, response_schema=None):
+            return Completion('{"verdict": "approve", "issues": []}', 'reviewer-stub', {})
+    monkeypatch.setattr(tronclass.review, 'reviewer_for', lambda client: Approve())

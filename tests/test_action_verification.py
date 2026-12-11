@@ -102,7 +102,7 @@ def test_saved_values_are_compared_with_the_request():
     saved = dict(next(t for t in before if t['task_id'] == 'P03'), completed_minutes=30, remaining_minutes=45,
                  status='in_progress')
     checks = verify_saved([action], [saved], before)
-    assert checks == [{'differences': [], 'notes': ['狀態依規則改為「進行中」（已更新剩餘工時）。']}]
+    assert checks == [{'differences': [], 'notes': ['狀態依規則改為「進行中」（已更新剩餘工時）。'], 'unhandled': []}]
     receipt = saved_update_receipt([saved], tasks=before, checks=checks)
     assert '保存值與要求一致' in receipt and '狀態依規則改為「進行中」' in receipt
     wrong = verify_saved([action], [dict(saved, remaining_minutes=50)], before)
@@ -130,7 +130,10 @@ def test_wrong_target_becomes_a_saved_clarification_without_writes_or_queries():
     result = create_backend(s, client=fake).answer(
         AnswerRequest('請把資料結構練習改成剩餘30分鐘', s.student_id, s.reference_time))
     assert result.metadata['route'] == 'clarification' and result.metadata['answer_source'] == 'clarification'
-    assert not result.metadata['updates'] and not result.tool_calls and fake.calls == 1
+    # A wrong pick among named tasks goes back to the planner once; the same pick again becomes a question.
+    assert not result.metadata['updates'] and not result.tool_calls and fake.calls == 2
+    assert [(r['attempt'], r['decision']) for r in result.metadata['handoffs'] if r['role'] == 'planner'] == [
+        (1, 'revise'), (2, 'clarification')]
     assert '本輪未保存任何變更' in result.answer and '完成資料結構練習' in result.answer
     assert state() == before
 

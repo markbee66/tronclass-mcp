@@ -238,4 +238,4 @@ def test_acceptance_dataset_has_twenty_cases_and_dry_run_makes_no_model_call(mon
     monkeypatch.setattr(tronclass.llm,'create_model_client',forbidden)
     assert main(['--cases',str(ROOT/'evaluation/cases.acceptance.json'),'--dry-run'])==0
     report=json.loads(capsys.readouterr().out)
-    assert report['cases']==20 and report['model_calls_max']==190
+    assert report['cases']==20 and report['model_calls_max']==19*5*6  # 19 non-greeting cases, 5 repeats, 6 requests

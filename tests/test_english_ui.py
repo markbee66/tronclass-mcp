@@ -46,10 +46,11 @@ def test_every_interface_string_has_an_english_translation():
     from tronclass.plan_response import legend
     from tronclass.planning import IMPORTANCE, STATUSES
     from tronclass.workload_view import ISSUE_TEXT
+    from tronclass.review import VERIFICATION_PHRASES
     keys |= {*RISKS.values(), *SOURCES.values(), *IMPORTANCE.values(), *STATUSES.values(), *ISSUE_TEXT.values(),
              *LOG_FILTERS.values(), *LOG_CHANNELS.values(), *LOG_DECISIONS.values(),
              *(value for row in legend("zh") for value in row.values()),
-             "未驗證（System 1）", "尚未獨立查證"}
+             *VERIFICATION_PHRASES, "未驗證（System 1）", "尚未獨立查證"}
     missing = sorted(key for key in keys if CJK.search(key) and key not in EN)
     assert not missing
     assert not [value for value in EN.values() if CJK.search(value)]

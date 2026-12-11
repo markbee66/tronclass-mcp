@@ -91,3 +91,8 @@ def failure_answer(evidence):
     parts = [f'{call["tool"]}（{call["course_id"] or "全部範圍"}）失敗：{call["error"]}' for call in failed]
     return ('無法完成本輪查詢：' + '；'.join(parts) + '。本輪未呼叫回答模型，以免依不完整的資料下結論；'
             '成功的查詢結果保留在來源與工具紀錄。可稍後重新送出。')
+
+
+def matched_mentions(question, entities):
+    """How many assignment-like names in the question a visible assignment has."""
+    return len(list(MENTION.finditer(question))) - len(unmatched_mentions(question, entities))

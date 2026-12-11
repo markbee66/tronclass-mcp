@@ -60,8 +60,9 @@ def test_progress_reports_the_real_stages_in_order():
     ask(Model(WRITE_AND_QUERY), QUESTION, events.append)
     assert [(e['stage'], e['state']) for e in events] == [
         ('context', 'start'), ('context', 'done'), ('planning', 'start'), ('planning', 'done'),
+        ('reviewing', 'start'), ('reviewing', 'done'),
         ('saving', 'start'), ('saving', 'done'), ('tools', 'start'), ('tools', 'done'),
-        ('answering', 'start'), ('answering', 'done')]
+        ('answering', 'start'), ('answering', 'done'), ('reviewing', 'start'), ('reviewing', 'done')]
     assert next(e for e in events if e['stage'] == 'tools')['tools'] == ['announcements', 'assignments']
     elapsed = [e['elapsed'] for e in events]
     assert elapsed == sorted(elapsed)

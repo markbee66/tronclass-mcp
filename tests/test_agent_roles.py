@@ -17,10 +17,14 @@ def with_gateway(body):
 
 
 def test_roles_follow_the_fixed_order_and_only_program_roles_hold_tools():
-    assert ORDER == ('context', 'planner', 'write_guard', 'writer', 'retriever', 'answerer', 'renderer')
+    assert ORDER == ('context', 'planner', 'plan_checker', 'plan_reviewer', 'write_guard', 'writer', 'retriever',
+                     'answerer', 'answer_checker', 'answer_reviewer', 'renderer')
     assert set(ROLES) == set(ORDER)
-    assert {name for name, role in ROLES.items() if role.kind == 'model'} == {'planner', 'answerer'}
+    assert {name for name, role in ROLES.items() if role.kind == 'model'} == {
+        'planner', 'plan_reviewer', 'answerer', 'answer_reviewer'}
     assert all(not role.tools for role in ROLES.values() if role.kind == 'model')
+    # Checkers and reviewers only judge; none of them may call a tool.
+    assert all(not ROLES[name].tools for name in ('plan_checker', 'plan_reviewer', 'answer_checker', 'answer_reviewer'))
 
 
 def test_retriever_may_use_only_tools_the_server_marks_read_only():
@@ -84,9 +88,14 @@ def test_each_answer_shows_its_collaboration_log_and_exports_it(monkeypatch):
     assert not app.exception and not app.error
     assert any(item.value == '**協作紀錄**' for item in app.markdown)
     table = next(frame.value for frame in app.dataframe if '角色' in frame.value.columns)
-    assert list(table['角色']) == ['context', 'context', 'context', 'planner', 'retriever', 'answerer']
-    exported = app.session_state['records'][-1]['result']['metadata']['collaboration']
-    assert [step['role'] for step in exported] == list(table['角色'])
+    assert list(table['角色']) == ['context', 'context', 'context', 'planner', 'plan_checker', 'plan_reviewer',
+                                  'retriever', 'answerer', 'answer_checker', 'answer_reviewer']
+    exported = app.session_state['records'][-1]['result']['metadata']
+    assert [step['role'] for step in exported['collaboration']] == list(table['角色'])
+    assert any(item.value == '**查核與修正紀錄**' for item in app.markdown)
+    handoffs = next(frame.value for frame in app.dataframe if '階段' in frame.value.columns)
+    assert list(handoffs['角色']) == [record['role'] for record in exported['handoffs']] == [
+        'planner', 'plan_reviewer', 'answerer', 'answer_reviewer']
 
 
 def test_trace_rejects_steps_out_of_order():
@@ -97,3 +106,17 @@ def test_trace_rejects_steps_out_of_order():
         trace.record('context', 'read')
     trace.record('answerer', 'answer')
     trace.record('renderer', 'receipt')  # the receipt is placed around the answer
+
+
+def test_trace_allows_one_handback_from_a_reviewer_to_the_role_it_reviewed():
+    trace = Trace()
+    for role, action in (('context', 'read'), ('planner', 'plan'), ('plan_checker', 'check'),
+                         ('plan_reviewer', 'review')):
+        trace.record(role, action)
+    trace.record('planner', 'revise', revision=True)
+    assert trace.steps[-1]['action'] == 'revise'
+    trace.record('plan_checker', 'recheck')
+    with pytest.raises(RuntimeError):  # only one revision per stage
+        trace.record('planner', 'revise', revision=True)
+    with pytest.raises(RuntimeError):  # a revision goes back only to the reviewed model role
+        trace.record('context', 'read', revision=True)

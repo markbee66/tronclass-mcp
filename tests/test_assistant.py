@@ -103,7 +103,10 @@ def test_model_can_select_all_available_data_categories(sections, question, cour
     if course:
         assert all(row.get("course_id", course) == course for item in context["tool_results"] for row in item["records"])
     assert result.metadata["backend"] == "assistant"
-    assert result.metadata["model_calls"] == 2
+    # Planner, reviewer agent, answerer, reviewer agent.
+    assert result.metadata["model_calls"] == 4
+    assert [stage["stage"] for stage in result.metadata["stages"]] == [
+        "planning", "plan_review", "answering", "answer_review"]
     assert result.metadata["usage"] is None
     assert result.metadata["reasoning_characters"] is None
 
@@ -148,7 +151,11 @@ def test_planning_failure_does_not_turn_into_a_fake_answer_or_retry():
     assert len(client.requests) == 1
 
 
-def test_usage_and_timing_account_for_both_model_requests():
+APPROVE = '{"verdict": "approve", "issues": []}'
+
+
+@pytest.mark.review_agent
+def test_usage_and_timing_account_for_every_model_request_including_reviews():
     class MeasuredModel(FixtureModel):
         def complete(self, messages, *, response_schema=None):
             completion = super().complete(messages, response_schema=response_schema)
@@ -157,12 +164,12 @@ def test_usage_and_timing_account_for_both_model_requests():
                 "finish_reason": "stop", "reasoning_characters": 3,
             })
 
-    client = MeasuredModel(plan("announcements"), DEADLINE)
+    client = MeasuredModel(plan("announcements"), APPROVE, DEADLINE, APPROVE)
     settings = Settings()
     result = create_backend(settings, client=client).answer(AnswerRequest(FIRST, settings.student_id, settings.reference_time))
-    assert result.metadata["usage"] == {"prompt_tokens": 200, "completion_tokens": 40, "total_tokens": None}
-    assert result.metadata["reasoning_characters"] == 6
-    assert len(result.metadata["stages"]) == 2
+    assert result.metadata["usage"] == {"prompt_tokens": 400, "completion_tokens": 80, "total_tokens": None}
+    assert result.metadata["reasoning_characters"] == 12
+    assert len(result.metadata["stages"]) == len(client.requests) == 4
     timing = result.metadata["timing"]
     assert timing["model_request_seconds"] >= 0
     assert timing["preparation_seconds"] >= 0

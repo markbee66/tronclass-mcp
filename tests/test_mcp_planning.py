@@ -43,7 +43,7 @@ def test_chat_selects_mcp_task_plan_and_renders_tool_facts_directly():
     assert "45" in result.answer and "75" in result.answer
     assert result.metadata["mcp"]["transport"] == "memory"
     assert "task_plan" in result.metadata["mcp"]["executed_tools"]
-    assert result.metadata["model_calls"] == len(calls) == 1
+    assert len(calls) == 1 and result.metadata["model_calls"] == 2  # + the reviewer agent's check of the plan
 
 
 def test_mcp_process_parameters_do_not_receive_model_credentials(monkeypatch):
@@ -77,4 +77,4 @@ def test_compact_catalog_keeps_all_tools_arguments_history_and_query_results():
     question = "統計作業的更正公告是什麼？"
     settings = Settings()
     result = create_backend(settings, client=Model()).answer(AnswerRequest(question, settings.student_id, settings.reference_time, history))
-    assert result.metadata["model_calls"] == 2
+    assert result.metadata["model_calls"] == 4  # planner, reviewer, answerer, reviewer

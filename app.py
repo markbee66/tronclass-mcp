@@ -20,7 +20,7 @@ from tronclass.plan_recall import saved_plans
 from tronclass.task_presentation import task_labels
 from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
-from tronclass.i18n import LANGUAGES, current_language, default_language, duration, tr, tr_message
+from tronclass.i18n import LANGUAGES, current_language, default_language, duration, tr, tr_joined, tr_message
 from tronclass.workload import workload_summary
 
 st.set_page_config(page_title=tr("TronClass 課業助理", default_language()), page_icon="📚", layout="wide")
@@ -118,7 +118,7 @@ def run_summary(result):
                         completion=usage.get('completion_tokens', tr('未知'))))
     elif "usage" in meta:
         parts.append(tr("token 用量未提供"))
-    return " · ".join([*parts, tr(result["verification"])])
+    return " · ".join([*parts, tr_joined(result["verification"])])
 
 
 def render_workload(state, reference_time):
@@ -172,20 +172,32 @@ def render_record(result, number):
             st.json(meta["updates"], expanded=False)
         if meta.get("collaboration"):
             st.markdown(f"**{tr('協作紀錄')}**")
-            st.caption(tr("依固定順序執行的角色；只有 planner 與 answerer 是模型請求。拒絕的呼叫不會送到工具服務。"))
+            st.caption(tr("依固定順序執行的角色；planner、answerer 與兩個查核代理（plan_reviewer、answer_reviewer）是模型請求，"
+                          "其餘由程式執行。被查核的階段最多交回修正一次。拒絕的呼叫不會送到工具服務。"))
             st.dataframe([{tr("角色"): step["role"], tr("動作"): step["action"], tr("工具"): step["tool"] or "—",
                            tr("決策"): step["decision"], tr("結果"): step["outcome"],
                            tr("耗時（秒）"): step["seconds"],
                            tr("摘要"): json.dumps(step["summary"], ensure_ascii=False)}
                           for step in meta["collaboration"]], hide_index=True, width="stretch")
+        if meta.get("handoffs"):
+            st.markdown(f"**{tr('查核與修正紀錄')}**")
+            st.caption(tr("每個模型階段每次嘗試的輸入雜湊、問題、決定與採用理由；完整輸出在下方完整紀錄。"))
+            st.dataframe([{tr("階段"): record["stage"], tr("第幾次"): record["attempt"], tr("角色"): record["role"],
+                           tr("決策"): record["decision"], tr("理由"): tr_message(record["reason"]),
+                           tr("發現的問題"): "、".join(f"{item['source']}:{item['code']}" for item in record["findings"])
+                           or "—",
+                           tr("輸入雜湊"): (record["input_sha256"] or "—")[:12]}
+                          for record in meta["handoffs"]], hide_index=True, width="stretch")
         st.markdown(f"**{tr('完整紀錄')}**")
         st.json({"sources": result["sources"], "tool_calls": result["tool_calls"], "mcp": meta.get("mcp"),
                  "updates": meta.get("updates", []), "tool_results": meta.get("tool_results", []),
-                 "stages": meta.get("stages", []), "collaboration": meta.get("collaboration", [])}, expanded=False)
+                 "stages": meta.get("stages", []), "collaboration": meta.get("collaboration", []),
+                 "handoffs": meta.get("handoffs", [])}, expanded=False)
 
 
 STAGES = {"context": "讀取課程與待辦資料", "planning": "模型規劃查詢", "saving": "核對並保存修改",
-          "tools": "執行查詢工具", "answering": "模型撰寫回答"}
+          "tools": "執行查詢工具", "answering": "模型撰寫回答", "reviewing": "查核代理審查",
+          "revising": "依查核意見修正"}
 
 
 class ProgressDisplay:

@@ -155,6 +155,8 @@ EN = {
     "核對並保存修改": "Checking and saving changes",
     "執行查詢工具": "Running query tools",
     "模型撰寫回答": "Model writing the answer",
+    "查核代理審查": "Reviewer agent checking",
+    "依查核意見修正": "Revising after review",
     "{stage}…（已 {seconds} 秒）": "{stage}… ({seconds} s so far)",
     "✓ {stage}（累計 {seconds} 秒）": "✓ {stage} ({seconds} s in total)",
     "{stage}失敗（{seconds} 秒）": "{stage} failed ({seconds} s)",
@@ -169,6 +171,23 @@ EN = {
     "未知": "unknown",
     "token 用量未提供": "token usage not reported",
     "尚未獨立查證": "Not independently verified",
+    "程式核對：通過（本輪由程式直接產生回答）": "Program check: passed (answer produced by the program)",
+    "規劃：與證據不一致，已攔截": "Plan: contradicted the data, blocked",
+    "規劃：無法確認，已改為詢問": "Plan: could not be confirmed, asked instead",
+    "規劃：已依查核意見修正並通過程式核對": "Plan: revised after review and passed the program check",
+    "規劃：修正版未通過程式核對，採用原版": "Plan: revision failed the program check, original kept",
+    "規劃：由程式依問題直接處理，未交查核代理": "Plan: handled by the program from the question, not sent for review",
+    "規劃：輸出未完成，未交查核代理": "Plan: output incomplete, not sent for review",
+    "規劃：查核代理未完成審查，只經程式核對": "Plan: reviewer agent did not finish, program check only",
+    "規劃：程式核對與查核代理皆通過": "Plan: passed the program check and the reviewer agent",
+    "回答：與證據不一致，已攔截": "Answer: contradicted the data, blocked",
+    "回答：無法確認，已改為詢問": "Answer: could not be confirmed, asked instead",
+    "回答：已依查核意見修正並通過程式核對": "Answer: revised after review and passed the program check",
+    "回答：修正版未通過程式核對，採用原版": "Answer: revision failed the program check, original kept",
+    "回答：由程式依問題直接處理，未交查核代理": "Answer: handled by the program from the question, not sent for review",
+    "回答：輸出未完成，未交查核代理": "Answer: output incomplete, not sent for review",
+    "回答：查核代理未完成審查，只經程式核對": "Answer: reviewer agent did not finish, program check only",
+    "回答：程式核對與查核代理皆通過": "Answer: passed the program check and the reviewer agent",
     "未驗證（System 1）": "Unverified (System 1)",
     "來源與工具紀錄（第 {number} 則回答）": "Sources and tool log (answer {number})",
     "資料來源": "Data sources",
@@ -197,8 +216,18 @@ EN = {
     "對象": "Targets",
     "變更欄位": "Changed fields",
     "錯誤": "Error",
-    "依固定順序執行的角色；只有 planner 與 answerer 是模型請求。拒絕的呼叫不會送到工具服務。":
-        "Roles run in a fixed order; only planner and answerer are model requests. Denied calls never reach the tool service.",
+    "依固定順序執行的角色；planner、answerer 與兩個查核代理（plan_reviewer、answer_reviewer）是模型請求，其餘由程式執行。被查核的階段最多交回修正一次。拒絕的呼叫不會送到工具服務。":
+        "Roles run in a fixed order; planner, answerer and the two reviewer agents (plan_reviewer, answer_reviewer) are "
+        "model requests, the rest is the program. A reviewed stage goes back for revision at most once. "
+        "Denied calls never reach the tool service.",
+    "查核與修正紀錄": "Review and revision log",
+    "每個模型階段每次嘗試的輸入雜湊、問題、決定與採用理由；完整輸出在下方完整紀錄。":
+        "Input hash, findings, decision and reason for every attempt of each model stage; full outputs are in the full record below.",
+    "階段": "Stage",
+    "第幾次": "Attempt",
+    "發現的問題": "Findings",
+    "理由": "Reason",
+    "輸入雜湊": "Input hash",
     "動作": "Action",
     "決策": "Decision",
     "結果": "Outcome",
@@ -618,6 +647,14 @@ def tr(text, lang=None, **values):
     lang = lang or current_language()
     template = EN.get(text, text) if lang == "en" else text
     return template.format(**values) if values else template
+
+
+def tr_joined(text, lang=None, separator="；"):
+    """A line made of known phrases, such as the verification line: each phrase is translated on its own."""
+    lang = lang or current_language()
+    if lang != "en" or not text:
+        return text
+    return "; ".join(EN.get(part, part) for part in text.split(separator))
 
 
 def tr_message(text, lang=None):

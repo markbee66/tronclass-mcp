@@ -169,3 +169,69 @@ def test_rooms_only_recall_their_own_plans_and_survive_reopen(monkeypatch):
     assert again == first['messages'][-1]['content']
     assert [item['answer_number'] for item in seen[-1]] == [1]
     assert call_mcp(settings, 'planning_state')[0] == before
+
+
+# Usage feedback 6: recalling must not depend on the planner filling recall_plan_ref.
+PLAN_AGAIN = {'calls': [{'tool': 'task_plan', 'course_id': None, 'date': '2026-10-31', 'time_budget_minutes': 120}]}
+
+
+def two_plans():
+    return saved_plans([turn(), plan_turn(), turn(), plan_turn('2026-11-01', 60)])
+
+
+@pytest.mark.parametrize('question,expected', [
+    ('你剛剛排了什麼？', True), ('之前那份排程是什麼', True), ('第一份排程再給我看', True),
+    ('上次的安排有哪些？', True), ('11/1 那份排程是什麼？', True),
+    ('這週截止之前排得完嗎？', False), ('幫我排今晚的計畫', False), ('幫我排一份新的計畫', False),
+])
+def test_recall_intent_reads_the_question_itself(question, expected):
+    from tronclass.plan_recall import recall_intent
+    assert recall_intent(question) is expected
+
+
+def test_feedback_missing_ref_with_a_new_task_plan_still_recalls_the_saved_plan():
+    model = Model(PLAN_AGAIN)  # the planner forgot recall_plan_ref and planned again
+    result = ask(model, '你剛剛排了什麼？', saved_plans([turn(), plan_turn()]))
+    assert '引用第 2 則回答的原排程' in result.answer and '未重新排程' in result.answer
+    assert result.metadata['route'] == 'recall' and result.tool_calls == []
+    assert 'task_plan' not in result.metadata['mcp']['executed_tools']
+    recall = result.metadata['recall']
+    assert (recall['plan_ref'], recall['source']) == (1, 'program')
+    assert recall['skipped_calls'] == PLAN_AGAIN['calls'] and '沒有填 recall_plan_ref' in recall['reason']
+    assert len(model.requests) == 1  # decided by the program: no reviewer request
+
+
+def test_several_saved_plans_and_an_unspecific_question_are_asked_about():
+    model = Model(PLAN_AGAIN)
+    result = ask(model, '之前那份排程是什麼？', two_plans())
+    assert result.metadata['route'] == 'clarification' and result.tool_calls == []
+    assert '有 2 份排程' in result.answer and '第 2 則回答' in result.answer and '第 4 則回答' in result.answer
+    assert 'task_plan' not in result.metadata['mcp']['executed_tools']
+    assert result.metadata['recall']['plan_ref'] is None
+
+
+@pytest.mark.parametrize('question,model_ref,answer_number', [
+    ('第一份排程是什麼？', None, 2),
+    ('第一份排程是什麼？', 2, 2),       # the question's explicit choice wins over the planner's
+    ('剛剛排的計畫是什麼？', None, 4),   # the latest one
+    ('11/1 那份排程是什麼？', None, 4),
+])
+def test_the_question_picks_which_saved_plan(question, model_ref, answer_number):
+    fields = {'recall_plan_ref': model_ref} if model_ref else PLAN_AGAIN
+    result = ask(Model(fields), question, two_plans())
+    assert f'引用第 {answer_number} 則回答的原排程' in result.answer
+    assert result.metadata['recall']['answer_number'] == answer_number
+
+
+def test_recall_and_replan_together_label_the_new_plan_as_new():
+    result = ask(Model(PLAN_AGAIN), '你剛剛排了什麼？請依目前進度重新排一次', saved_plans([turn(), plan_turn()]))
+    assert '引用第 2 則回答的原排程' in result.answer
+    assert '依目前資料重新計算的新排程（不是先前的安排）' in result.answer
+    assert result.answer.index('引用第 2 則回答') < result.answer.index('重新計算的新排程')
+    assert [call['tool'] for call in result.tool_calls] == ['task_plan'] and result.metadata['recall']['replan']
+
+
+def test_no_saved_plan_never_shows_a_new_plan_as_the_earlier_one():
+    result = ask(Model(PLAN_AGAIN), '你剛剛排了什麼？')
+    assert result.answer.startswith('此聊天室沒有先前的排程紀錄') and result.tool_calls == []
+    assert 'task_plan' not in result.metadata['mcp']['executed_tools']

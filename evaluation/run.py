@@ -29,9 +29,12 @@ CSV_FIELDS = ["run_id", "case_id", "repetition", "timestamp", "question", "expec
               "finish_reason", "route", "model_called", "thinking", "preparation_seconds",
               "model_request_seconds", "context_tools_seconds", "query_tools_seconds", "write_seconds",
               "prompt_tokens", "completion_tokens", "reasoning_characters",
+              # Model requests actually made, revisions handed back, and each review step's decision.
+              "model_calls", "revisions", "review_decisions",
               # Run conditions, the same on every row, so a graded CSV is self-describing.
               "run_context_sha256", "run_prompt_sha256", "cases_sha256", "model_digest",
               "planner_changed", "human_correct", "review_notes"]
+MAX_MODEL_CALLS = 6
 # What the dry-run prints and --expect-*-sha checks; computed before any model call.
 EXPECTABLE = {"prompt": "prompt_sha256", "context": "context_sha256"}
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
@@ -215,6 +218,11 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
                     "prompt_tokens": usage.get("prompt_tokens"),
                     "completion_tokens": usage.get("completion_tokens"),
                     "reasoning_characters": metadata.get("reasoning_characters"),
+                    "model_calls": metadata.get("model_calls"), "revisions": metadata.get("revisions"),
+                    # stage:attempt:role=decision for each handoff, e.g. "answer:1:answerer=revise".
+                    "review_decisions": "; ".join(
+                        f"{item['stage']}:{item['attempt']}:{item['role']}={item['decision']}"
+                        for item in metadata.get("handoffs") or []),
                     "run_context_sha256": fingerprints.get("context_sha256"),
                     "run_prompt_sha256": fingerprints.get("prompt_sha256"),
                     "cases_sha256": fingerprints.get("cases_sha256"),
@@ -258,8 +266,10 @@ def main(argv=None):
                               "model_calls": None,
                               "model_calls_min": sum(not is_pure_greeting(c["question"], c.get("history", []))
                                                      for c in cases) * args.repeat,
+                              # Planner and answerer, a reviewer request for each, and at most one
+                              # revision of each: six requests per case at most.
                               "model_calls_max": sum(not is_pure_greeting(c["question"], c.get("history", []))
-                                                     for c in cases) * args.repeat * 2, **hashes}, ensure_ascii=False, indent=2))
+                                                     for c in cases) * args.repeat * MAX_MODEL_CALLS, **hashes}, ensure_ascii=False, indent=2))
             return 0
         if not settings.model:
             raise ValueError("請先設定 OLLAMA_MODEL 或 CLOUDFLARE_MODEL，指定所選服務的模型名稱。")

@@ -125,6 +125,31 @@ def test_rows_flag_planner_changes_and_carry_run_fingerprints(tmp_path):
     assert records[3]["planner_sha256_before"] == write["planner_sha256_after"]
 
 
+@pytest.mark.review_agent
+def test_rows_carry_model_requests_revisions_and_review_decisions(tmp_path):
+    from scripted_model import Scripted, approve, plan
+    from tronclass.factory import create_backend
+
+    model = Scripted([plan([{"tool": "grade_overview", "course_id": "C03"}])], [approve(), approve()],
+                     ["網頁程式設計目前成績 99 分。", "網頁程式設計目前實得 27.5 分。"])
+    output = tmp_path / "results.jsonl"
+    settings = Settings(model="fixture")
+    assert run_cases(create_backend(settings, client=model), settings,
+                     [{"id": "grade", "question": "網頁程式設計目前成績多少？"}], 1, output) == 0
+    row = read_csv(output)[0]
+    assert (row["model_calls"], row["revisions"]) == ("5", "1")
+    assert row["review_decisions"] == ("plan:1:planner=accepted; plan:1:plan_reviewer=approve; "
+                                       "answer:1:answerer=revise; answer:1:answer_reviewer=approve; "
+                                       "answer:2:answerer=accepted")
+
+
+def test_dry_run_counts_up_to_six_model_requests_per_case(monkeypatch, capsys):
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    assert main(["--dry-run", "--repeat", "1"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["model_calls_max"] == result["cases"] * 6
+
+
 def test_planner_check_failure_leaves_the_flag_unknown(tmp_path, monkeypatch):
     import evaluation.run
 

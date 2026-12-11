@@ -8,7 +8,7 @@
 
 ## 版本與條件
 
-分支 `claude/workload-correctness-audit`，從 PR #18（`597c470`，英文介面）開始，共九個 commit：
+分支 `claude/workload-correctness-audit`，從 PR #18（`597c470`，英文介面）開始，共十個 commit：
 
 | 項目 | commit | 內容 |
 |---|---|---|
@@ -20,13 +20,15 @@
 | 6 | `edef777` | 協作角色與協作紀錄 |
 | 7 | `4a3b8bb` | 操作紀錄、拒絕紀錄、資料區塊跳脫 |
 | 8 | `4ee0845` | 實際處理狀態與分段計時 |
-| 9 | 本報告所在 commit | 驗證工具、第二輪題組、缺陷對照 |
+| 9 | `9100825` | 驗證工具、第二輪題組、缺陷對照 |
+| 10 | 2026-12-12 使用回饋修復 | 查核代理與交回修正、回答與證據核對、查無資料、欄位完整、寫入綁定、回顧判斷 |
 
 情境時間為 2026-10-31T09:00+08:00，學生 `S11200001`，課程資料為 `sample_data/course.db`，規劃資料為全新資料庫的初始值。
 
 | Hash | 值 |
 |---|---|
 | 提示（prompt_sha256） | `9ba24e3824117925fc6e1638b822e5fdce73e65566f718b97d01de356b82f793` |
+| 提示（2026-12-12 查核代理版本） | `4ca5ee412eb70f4488920347e930b7ecb3ae6372519310772524610805c0e14c` |
 | 初始資料（context_sha256） | `4b1c48f13d895753da78c3112730b27f6afb7b764c5baead8f7c72e4eca47b7e` |
 | 題組 `cases.acceptance.json`（20 題） | `be7d4746dc20148c70582fd12837fec8264b6d3dced2452de20a4345d7fab7f2` |
 | 題組 `cases.round2.json`（14 題） | `ff7feb5304773a130e17ff3b9a0164e11bda9ab49631d074226de82d377711d9` |
@@ -34,6 +36,8 @@
 | 題組 `planning.example.json`（1 題） | `63824f6d1871d516c877bf3684e619d9529b3a89a4e07e2d14552d5c1026e3c5` |
 
 第 1、3、4、7 項經授權改變了送給模型的內容，因此提示 hash 與本輪之前不同。本輪之前的評估結果不能直接與之後的結果比較。
+
+2026-12-12 加入查核代理與交回修正（見 `docs/known-issues.md`），提示 hash 改為 `4ca5ee41…`，初始資料與題組 hash 不變。下方的真實模型指令已改用新 hash；兩個版本都還沒有真實模型結果。
 
 ## 程式驗證（已完成）
 
@@ -72,14 +76,14 @@
 ```powershell
 $env:TRONCLASS_PLANNER_DB_PATH = Join-Path $env:TEMP ('tronclass-acceptance-' + [guid]::NewGuid() + '.db')
 .venv\Scripts\python.exe -m evaluation.run --cases evaluation/cases.acceptance.json --repeat 5 `
-  --expect-prompt-sha 9ba24e38 --expect-context-sha 4b1c48f1
+  --expect-prompt-sha 4ca5ee41 --expect-context-sha 4b1c48f1
 
 $env:TRONCLASS_PLANNER_DB_PATH = Join-Path $env:TEMP ('tronclass-round2-' + [guid]::NewGuid() + '.db')
 .venv\Scripts\python.exe -m evaluation.run --cases evaluation/cases.round2.json --repeat 5 `
-  --expect-prompt-sha 9ba24e38 --expect-context-sha 4b1c48f1
+  --expect-prompt-sha 4ca5ee41 --expect-context-sha 4b1c48f1
 ```
 
-- **請求量**：acceptance 共 100 筆，最多 190 次模型請求；round2 共 70 筆，最多 140 次。遠端每分鐘限 30 次，必要時分批或等待，不可為了測試移除限制。
+- **請求量**：acceptance 共 100 筆，最多 570 次模型請求；round2 共 70 筆，最多 420 次（每題最多 6 次：規劃、回答、各自的查核與各一次修正；通常每題 2–4 次）。遠端每分鐘限 30 次，必要時分批或等待，不可為了測試移除限制。
 - **hash 檢查**：提示或資料的 hash 不符時，程式會在呼叫模型之前停止。
 - **模型 digest**：連本機 Ollama 時 CSV 會記錄模型 digest；遠端連線不查詢，請在虛擬機上用 `ollama list` 記下 digest，填入下方結果表。
 

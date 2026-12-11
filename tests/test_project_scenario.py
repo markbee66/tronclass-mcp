@@ -2,8 +2,11 @@
 
 1 corrected deadline -> 2 import the assignment -> 3 two-hour plan -> 4 progress update
 -> 5 recall the earlier plan -> 6 workload check. The real-model run of the same script is manual.
+The reviewer agent runs for real here: the scripted model also answers its requests (it approves).
 """
 import json
+
+import pytest
 from dataclasses import asdict
 from itertools import groupby
 
@@ -32,14 +35,16 @@ SCRIPT = [
     ('你剛剛排了什麼？', {'calls': [], 'recall_plan_ref': 1, 'focus_action': 'retain'}, None),
     ('這週工作量排得完嗎？', {'calls': [{'tool': 'workload_overview', 'course_id': None, 'date': None}]}, None),
 ]
+PLAN = ['context', 'planner', 'plan_checker', 'plan_reviewer']
 ROLES = [
-    ['context', 'planner', 'retriever', 'answerer'],
-    ['context', 'planner', 'write_guard', 'writer', 'renderer'],
-    ['context', 'planner', 'retriever', 'renderer'],
-    ['context', 'planner', 'write_guard', 'writer', 'renderer'],
-    ['context', 'planner', 'renderer'],
-    ['context', 'planner', 'retriever', 'renderer'],
+    PLAN + ['retriever', 'answerer', 'answer_checker', 'answer_reviewer'],
+    PLAN + ['write_guard', 'writer', 'renderer'],
+    PLAN + ['retriever', 'renderer'],
+    PLAN + ['write_guard', 'writer', 'renderer'],
+    PLAN + ['renderer'],
+    PLAN + ['retriever', 'renderer'],
 ]
+APPROVE = json.dumps({'verdict': 'approve', 'issues': []})
 
 
 class Script:
@@ -48,7 +53,10 @@ class Script:
 
     def complete(self, messages, *, response_schema=None):
         question, plan, answer = SCRIPT[self.turn]
-        self.requests.append(self.turn)
+        reviewing = bool(response_schema) and 'verdict' in response_schema['properties']
+        self.requests.append((self.turn, 'review' if reviewing else 'plan' if response_schema else 'answer'))
+        if reviewing:
+            return Completion(APPROVE, 'fixture', {})
         if response_schema:
             return Completion(json.dumps({'reply': '', 'focus_action': 'clear', 'focus': KEEP, **plan},
                                          ensure_ascii=False), 'fixture', {})
@@ -69,10 +77,15 @@ def run_scenario():
     return results, model
 
 
+@pytest.mark.review_agent
 def test_project_scenario_runs_each_role_in_order_with_its_own_tools():
     results, model = run_scenario()
-    # Model requests: planning every turn, answering only for the first (the rest are program-rendered).
-    assert model.requests == [0, 0, 1, 2, 3, 4, 5]
+    # Model requests: planning and its review every turn; answering and its review only for the first
+    # (the rest are program-rendered).
+    assert model.requests == [(0, 'plan'), (0, 'review'), (0, 'answer'), (0, 'review'),
+                              *((turn, kind) for turn in range(1, 6) for kind in ('plan', 'review'))]
+    assert [result.metadata['model_calls'] for result in results] == [4, 2, 2, 2, 2, 2]
+    assert all(result.metadata['revisions'] == 0 for result in results)
     for turn, result in enumerate(results):
         steps = result.metadata['collaboration']
         assert [role for role, _ in groupby(step['role'] for step in steps)] == ROLES[turn], turn
@@ -84,7 +97,7 @@ def test_project_scenario_runs_each_role_in_order_with_its_own_tools():
                 assert step['role'] in {'context', 'retriever', 'writer'}, step
             if step['role'] == 'writer':
                 assert step['tool'] == 'apply_learning_updates'
-            if step['role'] in {'planner', 'answerer'}:
+            if step['role'] in {'planner', 'answerer', 'plan_reviewer', 'answer_reviewer'}:
                 assert step['tool'] is None and step['seconds'] is not None
 
 

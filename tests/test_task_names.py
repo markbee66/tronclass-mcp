@@ -127,7 +127,7 @@ def test_model_presentation_flag_controls_receipt_without_changing_saved_actions
     task_id = result.metadata['updates'][0]['task_id']
     assert (task_id in result.answer) is show_identifiers
     assert result.focus['candidates'][0]['entity_id'] == task_id
-    assert result.metadata['model_calls'] == 1
+    assert result.metadata['model_calls'] == 2  # planner and its reviewer; no answering request
 
 
 def test_invalid_presentation_option_rejects_before_any_data_is_saved():

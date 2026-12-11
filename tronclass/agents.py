@@ -1,7 +1,8 @@
 """The answer flow as fixed roles: who may call which tool, in which order, and what each step did.
 
-Only `planner` and `answerer` are model requests; the rest is program code. This
-names and checks the existing flow; it adds no model request and no retry.
+`planner`, `answerer` and the two reviewer agents are model requests; the rest is program code.
+Each model stage is checked by the program and judged by a reviewer agent; problems go back to the
+same role once (the only step allowed to return to an earlier role), then the program checks again.
 """
 import time
 from contextlib import contextmanager
@@ -25,14 +26,20 @@ class Role:
 ROLES = {
     'context': Role('program', frozenset({'courses', 'assignments', 'personal_tasks', 'planning_state', 'course_work'}),
                     '讀取規劃需要的課程、作業與待辦；有修改要求時另讀可編輯狀態與課程作業。'),
-    'planner': Role('model', frozenset(), '提出查詢、寫入與對話焦點；不直接呼叫工具。'),
-    'write_guard': Role('program', frozenset(), '核對修改要求、操作格式、對象與數值；不符時改為澄清，不寫入。'),
+    'planner': Role('model', frozenset(), '提出查詢、寫入與對話焦點；不直接呼叫工具。可依查核意見修正一次。'),
+    'plan_checker': Role('program', frozenset(), '核對方案：寫入對象、數值與欄位綁定、要求的欄位是否齊全、回顧與無依據的直接回覆。'),
+    'plan_reviewer': Role('model', frozenset(), '獨立查核代理：只看方案與證據，判斷是否需要修正並指出問題；不改寫、不呼叫工具。'),
+    'write_guard': Role('program', frozenset(), '保存前最後核對採用的操作；不符時改為澄清，不寫入。'),
     'writer': Role('program', frozenset({'apply_learning_updates', 'log_denied_operation'}),
                    '以資料版本檢查一次保存已核對的操作。'),
     'retriever': Role('program', READ_ONLY, '執行查詢計畫；只能使用伺服器標示為唯讀的工具。'),
-    'answerer': Role('model', frozenset(), '依查詢結果與證據撰寫回答；不呼叫工具。'),
-    'renderer': Role('program', frozenset(), '由程式產生排程、工作負擔、回顧、澄清、失敗說明與保存確認。'),
+    'answerer': Role('model', frozenset(), '依查詢結果與證據撰寫回答；不呼叫工具。可依查核意見修正一次。'),
+    'answer_checker': Role('program', frozenset(), '核對回答中的期限、成績數值與查無項目是否符合本輪工具資料。'),
+    'answer_reviewer': Role('model', frozenset(), '獨立查核代理：只看回答與本輪資料，判斷是否需要修正並指出問題。'),
+    'renderer': Role('program', frozenset(), '由程式產生排程、工作負擔、回顧、澄清、資料不足、攔截、失敗說明與保存確認。'),
 }
+# Who checks each model role; the reviewed role may be sent back once, right after its check or review.
+REVIEWED_BY = {'planner': ('plan_checker', 'plan_reviewer'), 'answerer': ('answer_checker', 'answer_reviewer')}
 ORDER = tuple(ROLES)
 
 
@@ -45,14 +52,19 @@ def allowed(role, tool, tools):
 
 
 class Trace:
-    """Steps in execution order; roles may repeat but never go back to an earlier stage."""
+    """Steps in execution order. Roles may repeat but never go back to an earlier stage, except one
+    revision: a model role sent back by its own checker or reviewer, once."""
 
     def __init__(self):
         self.steps = []
 
-    def record(self, role, action, *, tool=None, decision='allowed', outcome='succeeded', seconds=None, summary=None):
+    def record(self, role, action, *, tool=None, decision='allowed', outcome='succeeded', seconds=None, summary=None,
+               revision=False):
         if self.steps and ORDER.index(role) < ORDER.index(self.steps[-1]['role']):
-            raise RuntimeError(f'協作順序錯誤：{role} 不能在 {self.steps[-1]["role"]} 之後執行。')
+            sent_back = (revision and self.steps[-1]['role'] in REVIEWED_BY.get(role, ())
+                         and not any(step['role'] == role and step['action'] == 'revise' for step in self.steps))
+            if not sent_back:
+                raise RuntimeError(f'協作順序錯誤：{role} 不能在 {self.steps[-1]["role"]} 之後執行。')
         step = dict(role=role, kind=ROLES[role].kind, action=action, tool=tool, decision=decision, outcome=outcome,
                     seconds=None if seconds is None else round(seconds, 4), summary=summary or {})
         self.steps.append(step)
@@ -73,7 +85,7 @@ class Trace:
 
 
 class Progress:
-    """Reports the real stages (context, planning, saving, tools, answering) to an optional callback.
+    """Reports the real stages (context, planning, reviewing, revising, saving, tools, answering) to an optional callback.
     It only observes: what is sent to tools or models never depends on it."""
 
     def __init__(self, callback=None, started=None):

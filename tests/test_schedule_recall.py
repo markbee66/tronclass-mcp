@@ -69,7 +69,8 @@ def test_schedule_recall_after_tool_overview_keeps_history_and_needs_no_retry(qu
     assert 'P01' in result.answer and 'P03' in result.answer
     assert result.focus == EMPTY_FOCUS
     assert result.tool_calls == []
-    assert len(requests) == result.metadata['model_calls'] == 1
+    # One planner request plus the reviewer agent's check of the direct reply.
+    assert len(requests) == 1 and result.metadata['model_calls'] == 2
 
 
 def test_recall_uses_the_same_saved_room_after_page_reopen(monkeypatch):

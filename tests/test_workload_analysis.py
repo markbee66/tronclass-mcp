@@ -177,7 +177,7 @@ def test_chat_workload_answer_is_rendered_without_a_second_model_request():
     result = create_backend(settings, client=model).answer(
         AnswerRequest("這週我的工作量排得完嗎？", settings.student_id, settings.reference_time))
     assert model.calls == 1
-    assert result.metadata["answer_source"] == "workload_overview" and result.metadata["model_calls"] == 1
+    assert result.metadata["answer_source"] == "workload_overview" and result.metadata["model_calls"] == 2  # + reviewer
     assert "工作負擔分析" in result.answer and "時間缺口" in result.answer
 
 

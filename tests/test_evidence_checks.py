@@ -72,13 +72,17 @@ def ask(model, question, **kwargs):
     return create_backend(s, client=model, **kwargs).answer(AnswerRequest(question, s.student_id, s.reference_time))
 
 
-def test_missing_assignment_gets_a_fixed_notice_and_reaches_the_answer_model():
+def test_missing_assignment_gets_a_data_insufficient_answer_instead_of_a_model_answer():
+    # Usage feedback: the answer said "作業五 11/20 截止" and then a notice said 作業五 could not be found.
     model = Model([{'tool': 'assignments', 'course_id': 'C01'}], '資料結構作業五在 11/20 截止。')
     result = ask(model, '資料結構作業五的截止時間？')
     assert result.metadata['evidence']['unmatched_mentions'] == [{'mention': '資料結構 作業五', 'course_id': 'C01'}]
-    assert result.metadata['evidence']['calls'][0]['status'] == 'ok'
-    assert '找不到「資料結構 作業五」' in result.answer and result.answer.startswith('資料結構作業五在 11/20 截止。')
-    assert 'unmatched_mentions' in model.requests[1][0]['content']
+    assert len(model.requests) == 1 and not result.tool_calls  # the planner only: no query, no answer model
+    assert result.metadata['route'] == 'insufficient_evidence'
+    assert result.metadata['insufficient']['skipped_calls'] == [{'tool': 'assignments', 'course_id': 'C01'}]
+    assert '11/20' not in result.answer
+    assert '找不到「資料結構 作業五」' in result.answer and '不推定' in result.answer
+    assert '作業三：二元搜尋樹' in result.answer  # what the course does have, to pick the right name
 
 
 def test_empty_results_are_stated():
@@ -94,7 +98,7 @@ def test_direct_reply_about_a_missing_assignment_is_flagged():
             return Completion(json.dumps({'calls': [], 'reply': '作業五在 11/20 截止。', 'focus_action': 'clear',
                                           'focus': {'candidates': [], 'confirmed': False}}), 'fixture', {})
     result = ask(Direct([]), '資料結構作業五什麼時候截止？')
-    assert '找不到「資料結構 作業五」' in result.answer
+    assert '找不到「資料結構 作業五」' in result.answer and '11/20' not in result.answer
 
 
 class FailingHost(McpHost):

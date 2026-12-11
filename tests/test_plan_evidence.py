@@ -86,7 +86,7 @@ def test_pure_plan_renders_actual_mcp_evidence_without_a_second_model_explanatio
     result = create_backend(settings, client=Model()).answer(AnswerRequest(
         '依保存待辦安排今晚60分鐘，列出時間與理由、未安排原因，區分預計與實際。',
         settings.student_id, NOW))
-    assert len(requests) == result.metadata['model_calls'] == 1
+    assert len(requests) == 1 and result.metadata['model_calls'] == 2  # + the reviewer agent's check of the plan
     assert result.metadata['answer_source'] == 'task_plan'
     assert result.metadata['updates'] == []
     assert result.tool_calls[0]['tool'] == 'task_plan'
@@ -102,7 +102,7 @@ def test_pure_plan_renders_actual_mcp_evidence_without_a_second_model_explanatio
     assert '| 閱讀課程公告 | 0 分鐘 | 0 分鐘 | 已完成 |' in result.answer
     assert logged['task_id'] not in result.answer
     assert [item['task_id'] for item in result.metadata['tool_results'][0]['scheduled']] == ['P01', 'P03']
-    assert all(stage['stage'] == 'planning' for stage in result.metadata['stages'])
+    assert [stage['stage'] for stage in result.metadata['stages']] == ['planning', 'plan_review']
 
 
 def test_mixed_plan_and_other_query_keeps_model_explanation_and_evidence_constraints():
@@ -122,7 +122,7 @@ def test_mixed_plan_and_other_query_keeps_model_explanation_and_evidence_constra
 
     result = create_backend(settings, client=Model()).answer(AnswerRequest(
         '安排今晚60分鐘並查看統計課公告。', settings.student_id, NOW))
-    assert len(requests) == result.metadata['model_calls'] == 2
+    assert len(requests) == 2 and result.metadata['model_calls'] == 4  # each stage also has its reviewer request
     assert result.metadata['answer_source'] == 'model'
     assert result.answer == '依公告與排程回覆。'
 
