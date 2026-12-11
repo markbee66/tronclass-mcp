@@ -149,8 +149,17 @@ EN = {
     "重新送出上一題": "Resend the last question",
     "此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。":
         "This chat was updated in another tab. Reload and check the latest messages before sending.",
-    "正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。":
-        "Reading course data and waiting for the model… usually 10–20 s; complex questions can take over a minute.",
+    "處理中…": "Working…",
+    "讀取課程與待辦資料": "Reading course and task data",
+    "模型規劃查詢": "Model planning the queries",
+    "核對並保存修改": "Checking and saving changes",
+    "執行查詢工具": "Running query tools",
+    "模型撰寫回答": "Model writing the answer",
+    "{stage}…（已 {seconds} 秒）": "{stage}… ({seconds} s so far)",
+    "✓ {stage}（累計 {seconds} 秒）": "✓ {stage} ({seconds} s in total)",
+    "{stage}失敗（{seconds} 秒）": "{stage} failed ({seconds} s)",
+    "完成（{seconds} 秒）": "Done ({seconds} s)",
+    "未完成": "Not finished",
     "未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {seconds:.2f} 秒":
         "No model call · greeting fast reply, no course data read · total {seconds:.2f} s",
     "總計 {seconds:.2f} 秒": "total {seconds:.2f} s",

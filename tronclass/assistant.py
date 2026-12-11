@@ -20,7 +20,7 @@ from tronclass.task_presentation import task_labels
 from tronclass.workload_view import render_workload
 from tronclass.evidence import call_evidence, evidence_notice, failure_answer, unmatched_mentions
 from tronclass.plan_recall import plan_index, recall_answer, validate_saved_plans
-from tronclass.agents import RoleGateway, Trace
+from tronclass.agents import Progress, RoleGateway, Trace, role_seconds
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded, action_schema, clarification_answer,
                                       mutation_requested, parse_actions, saved_update_receipt, verify_actions,
                                       verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
@@ -197,10 +197,10 @@ class CourseAssistant(System1Assistant):
     def _metadata(self, request):
         return {**super()._metadata(request), "backend": "assistant"}
 
-    def answer(self, request: AnswerRequest) -> AnswerResult:
+    def answer(self, request: AnswerRequest, progress=None) -> AnswerResult:
         started = time.perf_counter()
         if is_pure_greeting(request.question, request.history):
-            return super().answer(request)
+            return super().answer(request, progress)
         if not request.question.strip():
             raise ValueError("問題不能為空白。")
         if request.student_id != self.settings.student_id:
@@ -209,19 +209,26 @@ class CourseAssistant(System1Assistant):
             if message.get("role") not in {"user", "assistant"} or not isinstance(message.get("content"), str):
                 raise ValueError("對話歷史只能包含 user/assistant 文字訊息。")
         validate_saved_plans(request.saved_plans)
+        tracker = Progress(progress, started)
         try:
-            return asyncio.run(self._answer_mcp(request, started))
-        except (ModelError, ValueError):
+            return asyncio.run(self._answer_mcp(request, started, tracker))
+        except (ModelError, ValueError) as exc:
+            tracker.fail(str(exc))
             raise
         except Exception:
-            raise ModelError("MCP 問答流程失敗，請確認本機工具服務與資料可用。") from None
+            message = "MCP 問答流程失敗，請確認本機工具服務與資料可用。"
+            tracker.fail(message)
+            raise ModelError(message) from None
 
-    async def _answer_mcp(self, request, started):
+    async def _answer_mcp(self, request, started, progress=None):
+        progress = progress or Progress()
+        progress.start('context')
         settings = replace(self.settings, reference_time=request.reference_time)
         async with (self.mcp_host.gateway(settings) if self.mcp_host is not None else McpGateway(settings)) as gateway:
-            return await self._answer_connected(request, started, gateway)
+            return await self._answer_connected(request, started, gateway, progress)
 
-    async def _answer_connected(self, request, started, gateway):
+    async def _answer_connected(self, request, started, gateway, progress=None):
+        progress = progress or Progress()
         conversation = [{"role": message["role"], "content": message["content"]} for message in request.history]
         conversation.append({"role": "user", "content": request.question})
         # Fixed roles (tronclass/agents.py): each tool call goes through the role allowed to make it.
@@ -271,6 +278,8 @@ class CourseAssistant(System1Assistant):
                         f"\n\n請依照此 JSON Schema 輸出\n{serialize_snapshot(schema)}")
         messages = [{"role": "system", "content": instructions}, *conversation]
         message_hashes = [sha256(serialize_snapshot({"messages": messages}))]
+        progress.done()
+        progress.start('planning')
         planning_started = time.perf_counter()
         completion = await asyncio.to_thread(self.client.complete, messages, response_schema=schema)
         planning_seconds = time.perf_counter() - planning_started
@@ -304,6 +313,7 @@ class CourseAssistant(System1Assistant):
                     await log_denied(proposed, str(exc))
             raise
         focus = resolve_focus(plan, previous_focus, entities)
+        progress.done()
         updates, save_checks, clarification, recall = [], [], None, None
         if recall_ref is not None:
             # Show the saved plan as it was; planning again would present a new plan as the old one.
@@ -314,6 +324,7 @@ class CourseAssistant(System1Assistant):
         if actions:
             guard = {'actions': [action['tool'] for action in actions],
                      'targets': [action['arguments']['task_id'] for action in actions if action['arguments'].get('task_id')]}
+            progress.start('saving', actions=guard['actions'])
             guard_started = time.perf_counter()
             try:
                 verify_actions(actions, editable_state, previous_focus, request.question)
@@ -334,11 +345,14 @@ class CourseAssistant(System1Assistant):
                 updates = receipt['updates']
                 save_checks = verify_saved(actions, updates, editable_state['tasks'])
                 focus = focus_from_task_updates(updates, focus)
+            progress.done(saved=len(updates))
 
         sources = []
         tool_results = []
         evidence = {'calls': [], 'unmatched_mentions': unmatched_mentions(request.question, entities)}
         retriever = RoleGateway(gateway, 'retriever', trace)
+        if calls:
+            progress.start('tools', tools=[call['tool'] for call in calls])
         for call in calls:
             tool, course_id = call["tool"], call["course_id"]
             try:
@@ -357,6 +371,8 @@ class CourseAssistant(System1Assistant):
                 ) if row.get(key) is not None), index)
                 sources.append({"tool": tool, "course_id": row.get("course_id"), "id": identity,
                                 **{key: row[key] for key in ("title", "source", "section", "locator", "locator_type") if key in row}})
+        if calls:
+            progress.done(failed=[call['tool'] for call in evidence['calls'] if call['status'] == 'failed'])
 
         context = serialize_snapshot({"courses": courses, "tool_results": tool_results, 'updates':updates,
                                       'execution_context':execution_context, 'evidence':evidence})
@@ -374,6 +390,7 @@ class CourseAssistant(System1Assistant):
                             f"\n{data_block('course_data', context)}")
             messages = [{"role": "system", "content": instructions}, *conversation]
             message_hashes.append(sha256(serialize_snapshot({"messages": messages})))
+            progress.start('answering')
             answering_started = time.perf_counter()
             try:
                 completion = await asyncio.to_thread(self.client.complete, messages)
@@ -387,6 +404,7 @@ class CourseAssistant(System1Assistant):
             answer = completion.text
             trace.record('answerer', 'answer', seconds=answering_seconds,
                          summary={'context_sha256': sha256(context), 'characters': len(answer)})
+            progress.done()
 
         if updates:
             receipt_text = saved_update_receipt(updates, tasks=editable_state['tasks'], courses=courses,
@@ -430,7 +448,13 @@ class CourseAssistant(System1Assistant):
                 "finish_reason": completion.metadata.get("finish_reason"),
                 "messages_sha256": message_hashes, "context_characters": len(context),
                 "timing": {"preparation_seconds": round(total - model_seconds, 4),
-                           "model_request_seconds": round(model_seconds, 4), "total_seconds": round(total, 4)},
+                           "model_request_seconds": round(model_seconds, 4), "total_seconds": round(total, 4),
+                           # Parts of the preparation time, from the collaboration trace.
+                           "context_tools_seconds": role_seconds(trace.steps, 'context'),
+                           "query_tools_seconds": role_seconds(trace.steps, 'retriever'),
+                           "write_seconds": role_seconds(trace.steps, 'writer'),
+                           "tool_seconds": [{"role": step['role'], "tool": step['tool'], "seconds": step['seconds']}
+                                            for step in trace.steps if step['tool']]},
             },
         )
 

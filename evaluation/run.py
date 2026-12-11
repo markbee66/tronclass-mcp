@@ -88,7 +88,8 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
               "answer", "status", "error", "elapsed_seconds", "model", "requested_model", "temperature",
               "seed", "max_tokens", "connection", "reference_time", "context_sha256", "prompt_sha256",
               "finish_reason", "route", "model_called", "thinking", "preparation_seconds",
-              "model_request_seconds", "prompt_tokens", "completion_tokens", "reasoning_characters",
+              "model_request_seconds", "context_tools_seconds", "query_tools_seconds", "write_seconds",
+              "prompt_tokens", "completion_tokens", "reasoning_characters",
               "human_correct", "review_notes"]
     failures = 0
     # Exclusive creation protects existing evidence from accidental overwrite.
@@ -140,6 +141,10 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
                     "thinking": settings.thinking,
                     "preparation_seconds": timing.get("preparation_seconds"),
                     "model_request_seconds": timing.get("model_request_seconds"),
+                    # Parts of the preparation time; blank for System 1 or a role that did not run.
+                    "context_tools_seconds": timing.get("context_tools_seconds"),
+                    "query_tools_seconds": timing.get("query_tools_seconds"),
+                    "write_seconds": timing.get("write_seconds"),
                     "prompt_tokens": usage.get("prompt_tokens"),
                     "completion_tokens": usage.get("completion_tokens"),
                     "reasoning_characters": metadata.get("reasoning_characters"),

@@ -6,7 +6,7 @@
 
 送出訊息或重新送出上一題時，聊天室會自動捲到底部，顯示等待模型回答的狀態；AI 回答完成後也會再捲到底部，方便查看最新回答及輸入下一題。一般設定操作或資料查詢不會觸發這項捲動，仍可自行往上閱讀先前對話。
 
-等待回答時會顯示已等待的秒數；一般約 10–20 秒，複雜問題可能超過 1 分鐘。每則回答下方各自列出耗時與驗證狀態，並可展開該則的「來源與工具紀錄」：先列資料來源與工具呼叫表，本輪保存結果與完整 JSON 預設收合。
+等待回答時，狀態列顯示目前實際進行的步驟與已耗時，例如「讀取課程與待辦資料」「模型規劃查詢」「核對並保存修改」「執行查詢工具：assignments、grade_overview」「模型撰寫回答」；完成的步驟會留下累計秒數，回答出來後狀態收合為「完成（N 秒）」。某一步失敗時，狀態改為紅色，標明哪一步失敗及原因。複雜問題可能超過 1 分鐘，大部分時間花在兩次模型請求。每則回答下方各自列出耗時與驗證狀態，並可展開該則的「來源與工具紀錄」：先列資料來源與工具呼叫表，本輪保存結果與完整 JSON 預設收合。
 
 ### 介面語言
 
@@ -327,7 +327,16 @@ Cloudflare Claude 仍需要正整數 `max_tokens`，預設 2048，不接受 0。
 - `timing.model_request_seconds`：模型 HTTP 往返，包含網路／VPN、排隊、模型載入、prompt 處理、思考與生成；client 無法再細分，**不等於思考時間**。
 - `timing.total_seconds`，以及服務實際回傳的 `usage`、`finish_reason`、`reasoning_characters`。
 
-服務沒有提供的欄位保留 null，不自行估算。介面在回答下方顯示這些值；批次 CSV 新增 `route`、`model_called`、`thinking`、`preparation_seconds`、`model_request_seconds`、`prompt_tokens`、`completion_tokens`、`reasoning_characters`，空白代表未知或不適用。課程資料約 39,572 字元（字元數，不是 token 數）；實際 token 數以服務回傳的 `prompt_tokens` 為準。
+資料選擇流程（預設的課業助理）另外拆開程式端的工具耗時。這些都是 `preparation_seconds` 的一部分，與模型往返分開：
+
+- `timing.context_tools_seconds`：每輪開頭讀取課程、待辦與排程狀態的工具。
+- `timing.query_tools_seconds`：模型規劃後執行的查詢工具總和；本輪沒有查詢時為 null。
+- `timing.write_seconds`：保存修改（含拒絕時寫入操作紀錄）；本輪沒有寫入時為 null。
+- `timing.tool_seconds`：每個工具呼叫各自的角色、工具名稱與秒數，取自協作紀錄。
+
+System 1 完整資料基準流程沒有工具呼叫，維持原本三欄。
+
+服務沒有提供的欄位保留 null，不自行估算。介面在回答下方顯示這些值；批次 CSV 新增 `context_tools_seconds`、`query_tools_seconds`、`write_seconds`，以及 `route`、`model_called`、`thinking`、`preparation_seconds`、`model_request_seconds`、`prompt_tokens`、`completion_tokens`、`reasoning_characters`，空白代表未知或不適用。課程資料約 39,572 字元（字元數，不是 token 數）；實際 token 數以服務回傳的 `prompt_tokens` 為準。
 
 **人工效能比較。** 會實際呼叫模型，不屬於自動測試：
 
@@ -337,6 +346,15 @@ $env:OLLAMA_MODEL = "tronclass-system1:latest"
 ```
 
 依序比較寒暄、單科查詢、跨課程計算、多輪追問四種情境。每行 JSON 只含耗時、token 與字元數。查詢規劃及回答各使用一次模型請求，遠端每次請求都計入每分鐘 30 次限制，請把 `--repeat` 設小。`model_request_seconds` 為各階段的模型往返總和，token 用量只加總服務實際回報的值。
+
+**查詢工具序列與併發比較。** 不呼叫模型，只透過真實 stdio 啟動本機 MCP 伺服器，量測每輪開頭的讀取工具（`preparation`）與跨課程查詢（`cross_course`）各跑 N 次的耗時：
+
+```powershell
+$env:TRONCLASS_PLANNER_DB_PATH = "$env:TEMP\latency-planner.db"   # 避免動到自己的待辦資料
+.venv\Scripts\python.exe -m evaluation.latency --tools --repeat 30
+```
+
+每行 JSON 列出序列與併發的中位數、節省毫秒數、兩種方式的結果是否相同，以及結論。只有中位數節省至少 50 ms 且結果相同，才值得改成併發；2026-12-11 在本機實測兩組分別只省 1.2 ms 與 2.1 ms，因此課業助理維持序列查詢，寫入一律序列。等待時間主要來自模型請求，不在工具。
 
 在執行 Ollama 的機器上連 localhost 時可加 `--native`，此診斷使用保留的 System 1 完整資料基準流程，透過原生 `/api/chat` 讀取 `load_duration`、`prompt_eval_duration`、`eval_duration`（秒）。它量測單次完整資料推論，可用來觀察模型載入、prompt 處理與生成。網站的資料選擇流程請使用預設的 `/v1` 測量。
 

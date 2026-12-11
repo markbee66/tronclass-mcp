@@ -173,7 +173,7 @@ def test_every_answer_keeps_its_own_sources_and_summary(monkeypatch, english):
     answers = iter(["first answer", "second answer"])
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             return AnswerResult(next(answers), "fixture", 0.01, "data-hash", "prompt-hash",
                                 tool_calls=[{"tool": "announcements", "course_id": "C01"}],
                                 sources=[{"tool": "announcements", "course_id": "C01", "id": "A04", "title": "notice"}])

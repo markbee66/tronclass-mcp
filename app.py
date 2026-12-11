@@ -184,6 +184,40 @@ def render_record(result, number):
                  "stages": meta.get("stages", []), "collaboration": meta.get("collaboration", [])}, expanded=False)
 
 
+STAGES = {"context": "讀取課程與待辦資料", "planning": "模型規劃查詢", "saving": "核對並保存修改",
+          "tools": "執行查詢工具", "answering": "模型撰寫回答"}
+
+
+class ProgressDisplay:
+    """Shows the stage actually running and the time so far; a failure names its stage and reason."""
+
+    def __init__(self, status):
+        self.status, self.elapsed, self.failed = status, 0.0, False
+
+    def __call__(self, event):
+        stage, self.elapsed = tr(STAGES[event["stage"]]), event["elapsed"]
+        seconds = f"{event['elapsed']:.1f}"
+        if event["state"] == "start":
+            detail = tr("、").join(event.get("tools") or event.get("actions") or [])
+            self.status.update(label=tr("{stage}…（已 {seconds} 秒）", stage=stage, seconds=seconds)
+                               + (f"：{detail}" if detail else ""))
+        elif event["state"] == "done":
+            self.status.write(tr("✓ {stage}（累計 {seconds} 秒）", stage=stage, seconds=seconds))
+        else:
+            self.failed = True
+            self.status.update(label=tr("{stage}失敗（{seconds} 秒）", stage=stage, seconds=seconds),
+                               state="error", expanded=True)
+            self.status.write(tr_message(event["error"]))
+
+    def finish(self):
+        self.status.update(label=tr("完成（{seconds} 秒）", seconds=f"{self.elapsed:.1f}"), state="complete",
+                           expanded=False)
+
+    def abort(self, error):
+        if not self.failed:  # failed before any stage started, e.g. while creating the model client
+            self.status.update(label=tr("未完成"), state="error", expanded=True)
+
+
 def scroll_chat_to_bottom(revision, *, waiting=False):
     # Only static code and internal state enter this script, never chat content or credentials.
     st.html("""
@@ -529,13 +563,17 @@ def main():
                                     saved_plans=saved_plans(latest_room["records"]))
             with st.chat_message("user"):
                 st.markdown(question)
+            status = st.status(tr("處理中…"), expanded=True)
+            report = ProgressDisplay(status)
             try:
-                with st.spinner(tr("正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。"), show_time=True):
+                with status:
                     st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                     scroll_chat_to_bottom(st.session_state.chat_scroll_revision, waiting=True)
                     client = create_model_client(settings, api_key=api_key)
-                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request)
+                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request, progress=report)
+                report.finish()
             except (ModelError, DataError, ValueError, OSError) as exc:
+                report.abort(str(exc))
                 st.session_state.failed_question = question
                 st.error(tr_message(str(exc)))
             else:

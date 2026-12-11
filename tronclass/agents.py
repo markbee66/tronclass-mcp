@@ -72,6 +72,38 @@ class Trace:
         self.record(role, action, seconds=time.perf_counter() - started, summary=summary, **fields)
 
 
+class Progress:
+    """Reports the real stages (context, planning, saving, tools, answering) to an optional callback.
+    It only observes: what is sent to tools or models never depends on it."""
+
+    def __init__(self, callback=None, started=None):
+        self.callback, self.started = callback, time.perf_counter() if started is None else started
+        self.current = self.last = None
+
+    def _emit(self, stage, state, **detail):
+        if self.callback is not None:
+            self.callback(dict(stage=stage, state=state, elapsed=round(time.perf_counter() - self.started, 3), **detail))
+
+    def start(self, stage, **detail):
+        self.current = self.last = stage
+        self._emit(stage, 'start', **detail)
+
+    def done(self, **detail):
+        if self.current:
+            self._emit(self.current, 'done', **detail)
+        self.current = None
+
+    def fail(self, error):
+        self._emit(self.current or self.last or 'context', 'failed', error=error)
+        self.current = None
+
+
+def role_seconds(steps, role):
+    """Total tool time of one role; None when that role made no tool call (unknown, not zero)."""
+    timed = [step['seconds'] for step in steps if step['role'] == role and step['tool'] and step['seconds'] is not None]
+    return round(sum(timed), 4) if timed else None
+
+
 INPUT_FIELDS = ('course_id', 'date', 'time_budget_minutes')
 
 

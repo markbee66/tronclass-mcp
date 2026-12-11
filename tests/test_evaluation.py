@@ -13,7 +13,7 @@ class FakeBackend:
     def __init__(self):
         self.requests = []
 
-    def answer(self, request):
+    def answer(self, request, progress=None):
         self.requests.append(request)
         if request.question == "故障測試":
             raise ModelError("模擬連線失敗")

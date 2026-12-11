@@ -9,7 +9,7 @@ def test_chat_and_data_ui_share_backend_and_show_verification_state(monkeypatch)
     requests = []
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             requests.append(request)
             return AnswerResult("介面測試回答", "fixture", 0.01, "data-hash", "prompt-hash")
 
@@ -64,7 +64,7 @@ def test_scroll_runs_on_submit_and_after_each_successful_answer(monkeypatch):
     html_calls = []
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             assert html_calls and 'data-chat-scroll="waiting-' in html_calls[-1][0]
             return AnswerResult("untrusted <script>answer</script>", "fixture", 0.01, "data-hash", "prompt-hash")
 
@@ -96,7 +96,7 @@ def test_failed_answer_and_retry_both_scroll_on_submit(monkeypatch):
     fail = [True]
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             if fail[0]:
                 raise ModelError("fixture failure")
             return AnswerResult("retry answer", "fixture", 0.01, "data-hash", "prompt-hash")

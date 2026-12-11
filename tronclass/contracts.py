@@ -32,4 +32,5 @@ class AnswerResult:
 
 
 class AssistantBackend(Protocol):
-    def answer(self, request: AnswerRequest) -> AnswerResult: ...
+    # progress: optional callable receiving {stage, state, elapsed, ...}; it never changes what is sent.
+    def answer(self, request: AnswerRequest, progress=None) -> AnswerResult: ...

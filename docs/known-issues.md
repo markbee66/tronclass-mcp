@@ -1,5 +1,20 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：分段計時、實際處理狀態與查詢併發評估
+
+`answer(request, progress=None)`新增可選的進度回報，依實際執行順序送出各階段（讀取資料→模型規劃→核對並保存→執行查詢工具→模型回答）的開始、完成或失敗，附已耗時、工具名稱或修改類別。聊天頁改用`st.status`顯示目前步驟與累計秒數，失敗時標明是哪一步與原因，取代原本固定的「通常約 10–20 秒」提示。System 1只加同一個可選參數，送出的內容不變。
+
+`metadata.timing`保留原本三欄，另從協作紀錄取出`context_tools_seconds`、`query_tools_seconds`、`write_seconds`（該角色沒有執行時為null）與每個工具各自的`tool_seconds`；這些都是`preparation_seconds`的一部分，不影響模型往返的計算。評估CSV新增前三欄，空白代表不適用。
+
+併發評估：`python -m evaluation.latency --tools --repeat 30`透過真實stdio連到本機MCP伺服器（暫存planner.db），兩種方式交替執行。
+
+| 工具組 | 呼叫數 | 序列中位數 | 併發中位數 | 節省 | 結果相同 |
+|---|---|---|---|---|---|
+| preparation（courses、assignments、personal_tasks） | 3 | 6.7 ms | 5.5 ms | 1.2 ms | 是 |
+| cross_course（grade_overview、assignments、announcements、task_plan） | 4 | 10.4 ms | 8.2 ms | 2.1 ms | 是 |
+
+兩組都遠低於事先訂的50 ms門檻，因此維持序列查詢；寫入一律序列。等待時間主要在模型請求，不在工具。測試：`tests/test_progress_timing.py`。
+
 ## 2026-12-11：操作紀錄、拒絕紀錄、資料區塊跳脫與隔離驗收
 
 planner.db新增`operation_log`表，依學生分開。伺服器的所有寫入工具（聊天的`apply_learning_updates`與表單工具）改走同一個`write`：成功時與資料在同一交易寫入紀錄，失敗時另記failed與清理過的錯誤（`clean_error`移除URL與本機路徑並限制長度）。只記工具、對象ID與變更欄位名稱，不記內容。寫入檢查拒絕（沒有修改要求、格式無效、回顧時同時寫入、對象或數值不符）時，由writer角色呼叫`log_denied_operation`記為denied／not_run。新增唯讀工具`operation_log`，兩個新工具都不在模型的工具目錄或寫入操作中。「待辦與時段」新增「操作紀錄」表，可依結果篩選。
