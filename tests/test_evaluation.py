@@ -49,6 +49,37 @@ def test_duplicate_case_ids_are_rejected(tmp_path):
         load_cases(path)
 
 
+def test_cases_can_carry_saved_plans_built_from_the_local_schedule(tmp_path):
+    backend = FakeBackend()
+    cases = [{"id": "recall", "question": "你剛剛排了什麼？",
+              "history": [{"role": "user", "content": "排兩小時"}, {"role": "assistant", "content": "（排程）"}],
+              "saved_plans": [{"answer_number": 1, "date": "2026-10-31", "time_budget_minutes": 120}]}]
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+    output = tmp_path / "results.jsonl"
+    assert run_cases(backend, Settings(model="fixture"), load_cases(path), 1, output) == 0
+    saved = backend.requests[0].saved_plans
+    assert [(p["ref"], p["answer_number"], p["plan"]["date"], p["plan"]["time_budget_minutes"]) for p in saved] == [
+        (1, 1, "2026-10-31", 120)]
+    assert saved[0]["plan"]["tool"] == "task_plan" and saved[0]["plan"]["scheduled"]
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert record["request"]["saved_plans"] == [{"ref": 1, "answer_number": 1}]
+
+
+@pytest.mark.parametrize("saved", [
+    {"answer_number": 0, "date": "2026-10-31"}, {"answer_number": 2, "date": "2026-10-31"},
+    {"answer_number": 1, "date": "10/31"}, {"answer_number": 1, "date": "2026-10-31", "time_budget_minutes": 0},
+    "2026-10-31",
+])
+def test_saved_plan_specs_must_point_at_an_assistant_answer(tmp_path, saved):
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps([{"id": "recall", "question": "a", "saved_plans": [saved],
+                                 "history": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]}]),
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="saved_plans"):
+        load_cases(path)
+
+
 def test_dry_run_checks_real_data_without_model_service(monkeypatch, capsys):
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
     assert main(["--dry-run"]) == 0

@@ -55,7 +55,8 @@ def scheduled_reason(item, lang):
     return ' '.join(parts)
 
 
-def plan_view(plan, *, lang='zh', show_identifiers=False, names=None):
+def plan_view(plan, *, lang='zh', show_identifiers=False, names=None, recalled=None):
+    """`recalled` is the answer number when an earlier, saved plan is shown again."""
     if 'recorded_progress' not in plan:
         raise ModelError('本機排程工具尚未載入新版進度與時段證據，請重啟應用程式後重送；本輪未修改實際進度。')
     # The plan's own display names are Chinese; the interface passes labels in its language.
@@ -71,7 +72,15 @@ def plan_view(plan, *, lang='zh', show_identifiers=False, names=None):
         footnote=tr('「假設執行後剩餘」是預測，尚未保存為實際進度。投入 0 分鐘只表示未記錄投入，'
                     '不能據此推論從未開始或沒有完成工作；完成狀態另列於表中。', lang),
         basis=tr('依據：本輪排程工具回傳的時段、任務、工時、狀態、排序原因與可用時間；完整識別碼可在來源與工具紀錄查看。', lang),
+        progress_title=tr('目前已保存的實際進度', lang),
     )
+    if recalled is not None:
+        view.update(
+            notice=tr('引用第 {number} 則回答的原排程，未重新排程、未修改資料。表中工時與進度是當時保存的值，之後可能已更新。',
+                      lang, number=recalled),
+            basis=tr('依據：第 {number} 則回答保存的排程工具紀錄；完整內容可在該則回答的來源與工具紀錄查看。',
+                     lang, number=recalled),
+            progress_title=tr('當時保存的實際進度', lang))
     for item in plan['scheduled']:
         task = identity(item, names, show_identifiers, lang)
         risk = ' '.join([*([tr('預計結束晚於截止時間。', lang)] if item['late'] else []),
@@ -125,13 +134,13 @@ def markdown_table(rows):
             *('| ' + ' | '.join(str(row[key]) for key in header) + ' |' for row in rows)]
 
 
-def render_plan(plan, *, show_identifiers=False, lang='zh'):
-    view = plan_view(plan, lang=lang, show_identifiers=show_identifiers)
+def render_plan(plan, *, show_identifiers=False, lang='zh', recalled=None):
+    view = plan_view(plan, lang=lang, show_identifiers=show_identifiers, recalled=recalled)
     lines = [f'**{view["title"]}**', '', view['notice'], '', view['totals'], '']
     lines += markdown_table(view['scheduled']) if view['scheduled'] else [tr('本次沒有可排入的任務。', lang)]
     lines += ['', f'**{tr("未安排的任務", lang)}**', '']
     lines += markdown_table(view['unscheduled']) if view['unscheduled'] else [tr('沒有未安排的待辦。', lang)]
-    lines += ['', f'**{tr("目前已保存的實際進度", lang)}**', '']
+    lines += ['', f'**{view["progress_title"]}**', '']
     lines += markdown_table(view['progress'] or [{
         tr('任務', lang): tr('無已登錄任務', lang), tr('已記錄投入', lang): '—', tr('已保存剩餘估計', lang): '—',
         tr('狀態', lang): '—', tr('剩餘工作說明', lang): '—'}])

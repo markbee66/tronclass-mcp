@@ -16,6 +16,7 @@ from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
 from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
+from tronclass.plan_recall import saved_plans
 from tronclass.task_presentation import task_labels
 from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
@@ -516,7 +517,8 @@ def main():
             if operations.get(room['id'], {}).get('key') != operation_key:
                 operations[room['id']] = {'key': operation_key, 'id': uuid4().hex}
             request = AnswerRequest(question, settings.student_id, settings.reference_time,
-                                    history=latest_room["messages"], focus=latest_room["focus"], operation_id=operations[room["id"]]["id"])
+                                    history=latest_room["messages"], focus=latest_room["focus"], operation_id=operations[room["id"]]["id"],
+                                    saved_plans=saved_plans(latest_room["records"]))
             with st.chat_message("user"):
                 st.markdown(question)
             try:
@@ -529,9 +531,12 @@ def main():
                 st.session_state.failed_question = question
                 st.error(tr_message(str(exc)))
             else:
+                # The plans themselves stay in their own answers' records; keep only the references here.
+                stored_request = {**asdict(request), "saved_plans": [
+                    {"ref": saved["ref"], "answer_number": saved["answer_number"]} for saved in request.saved_plans]}
                 record = redact_connection({
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "request": asdict(request), "result": asdict(result),
+                    "request": stored_request, "result": asdict(result),
                 }, settings.base_url, api_key)
                 safe_question, safe_answer, safe_focus = redact_connection(
                     [question, result.answer, result.focus], settings.base_url, api_key)

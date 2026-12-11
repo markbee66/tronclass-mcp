@@ -1,5 +1,13 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：回顧先前排程改為引用原紀錄
+
+先前回顧靠模型從聊天歷史複述安排，可能漏項、改寫，或把新排程當成舊的。現在app從目前聊天室已保存的紀錄擷取每份`task_plan`結果，以`AnswerRequest.saved_plans`傳入；規劃器只看到精簡索引（ref、第幾則回答、日期、預算、已排任務），用新的`recall_plan_ref`指定要引用哪一份。程式以`plan_view`顯示那份原始紀錄，標頭寫明「引用第N則回答的原排程，未重新排程、未修改資料」，進度表標為「當時保存的實際進度」。
+
+同一輪的查詢呼叫不執行，記在`metadata.recall.skipped_calls`；同一輪有寫入操作時整批拒絕。`recall_plan_ref=0`或聊天室沒有排程時固定回覆「此聊天室沒有先前的排程紀錄」，指定的ref不存在時列出可引用的排程。新紀錄的`request.saved_plans`只存ref與回答編號，原計畫留在原回答的紀錄中，避免每輪複製。評估題可用`saved_plans`規格在執行時由本機排程工具產生先前的計畫。
+
+規劃提示與schema改變（已獲授權，query_plan_schema:v5），prompt hash改為`9451a8be…`。模型若不填`recall_plan_ref`，仍沿用從歷史回顧的舊路徑；真實模型是否穩定選用新欄位需實測。測試：`tests/test_dialogue_continuity.py`（含切換聊天室與重開網頁的AppTest）、`tests/test_evaluation.py`。
+
 ## 2026-12-11：資料與證據查核
 
 新增`tronclass/evidence.py`，只做連結與計數，不判定事實：`assignments`與`course_work`每筆作業加上`related_announcements`（同課程、標題或內容提到作業簡稱的公告，依發布時間排序）、`latest_related_announcement_id`，提到截止或繳交變更時加`evidence_note`；範例資料中作業三連到A02與A04。`grade_overview`每項加上`calculation`並列出`unpublished_items`。

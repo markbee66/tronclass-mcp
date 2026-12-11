@@ -296,6 +296,12 @@ EN = {
         "Nothing can be scheduled now; check free time, estimates and prerequisites.",
     "未安排的任務": "Not scheduled",
     "目前已保存的實際進度": "Saved progress",
+    "當時保存的實際進度": "Progress saved at that time",
+    "引用第 {number} 則回答的原排程，未重新排程、未修改資料。表中工時與進度是當時保存的值，之後可能已更新。":
+        "This is the original plan from answer {number}; nothing was re-planned or changed. Minutes and progress are "
+        "the values saved then and may have changed since.",
+    "依據：第 {number} 則回答保存的排程工具紀錄；完整內容可在該則回答的來源與工具紀錄查看。":
+        "Basis: the scheduling tool record saved with answer {number}; see that answer's tool log for the full record.",
     "我的待辦": "My tasks",
     "初始資料為模擬情境，新增內容會儲存在本機。規劃使用左側設定的情境時間。":
         "Starting data is simulated; anything you add is saved on this computer. Planning uses the scenario time on the left.",

@@ -5,7 +5,7 @@ import csv
 import json
 import time
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -40,7 +40,37 @@ def load_cases(path: Path):
             or not isinstance(m.get("content"), str) for m in history
         ):
             raise ValueError(f"{case['id']} 的 history 需為 user/assistant 文字訊息陣列。")
+        answers = sum(message["role"] == "assistant" for message in history)
+        specs = case.get("saved_plans", [])
+        if not isinstance(specs, list) or not all(valid_plan_spec(spec, answers) for spec in specs):
+            raise ValueError(f"{case['id']} 的 saved_plans 需列出 answer_number（history 中第幾則回答）、"
+                             "YYYY-MM-DD 的 date，以及可省略的正整數 time_budget_minutes。")
     return cases
+
+
+def valid_plan_spec(spec, answers):
+    if not isinstance(spec, dict) or not {"answer_number", "date"} <= spec.keys() <= {
+            "answer_number", "date", "time_budget_minutes"}:
+        return False
+    number, budget = spec["answer_number"], spec.get("time_budget_minutes")
+    try:
+        date.fromisoformat(spec["date"])
+    except (TypeError, ValueError):
+        return False
+    return (type(number) is int and 1 <= number <= answers and len(spec["date"]) == 10
+            and (budget is None or (type(budget) is int and budget > 0)))
+
+
+def materialize_saved_plans(settings, specs):
+    """A case's earlier schedules, built from the local data the same way the chat saved them."""
+    plans = []
+    for spec in sorted(specs, key=lambda spec: spec["answer_number"]):
+        call = {"tool": "task_plan", "course_id": None, "date": spec["date"],
+                "time_budget_minutes": spec.get("time_budget_minutes")}
+        data, _ = call_mcp(settings, "task_plan", {key: value for key, value in call.items() if key != "tool"})
+        plans.append({"ref": len(plans) + 1, "answer_number": spec["answer_number"], "saved_at": None,
+                      "plan": {**call, **data}})
+    return plans
 
 
 def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints=None):
@@ -66,12 +96,15 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
         writer = csv.DictWriter(csv_file, fieldnames=fields)
         writer.writeheader()
         for case in cases:
+            plans = materialize_saved_plans(settings, case.get("saved_plans", []))
             for repetition in range(1, repeat + 1):
                 request = AnswerRequest(case["question"], settings.student_id, settings.reference_time,
-                                        history=case.get("history", []))
+                                        history=case.get("history", []), saved_plans=plans)
+                stored_request = {**asdict(request), "saved_plans": [
+                    {"ref": saved["ref"], "answer_number": saved["answer_number"]} for saved in plans]}
                 record = {
                     "run_id": run_id, "case_id": case["id"], "repetition": repetition,
-                    "timestamp": datetime.now(timezone.utc).isoformat(), "case": case, "request": asdict(request),
+                    "timestamp": datetime.now(timezone.utc).isoformat(), "case": case, "request": stored_request,
                     "settings": export_settings(settings),
                     "human_correct": None, "review_notes": "", "status": "ok", "error": "", "result": None,
                     "initial_input_fingerprints": input_fingerprints or {},

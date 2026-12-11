@@ -13,6 +13,8 @@ class AnswerRequest:
     history: list[dict[str, str]] = field(default_factory=list)
     focus: dict = field(default_factory=dict)
     operation_id: str = field(default_factory=lambda: uuid4().hex)
+    # task_plan results saved in this chat room: [{ref, answer_number, saved_at, plan}].
+    saved_plans: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

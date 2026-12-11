@@ -50,7 +50,7 @@ def render_plan(plan, lang=None, names=None):
     if view["unscheduled"]:
         st.markdown(f"**{tr('未安排的任務', lang)}**")
         st.dataframe(view["unscheduled"], hide_index=True, width="stretch")
-    st.markdown(f"**{tr('目前已保存的實際進度', lang)}**")
+    st.markdown(f"**{view['progress_title']}**")
     st.dataframe(view["progress"], hide_index=True, width="stretch")
     st.caption(view["footnote"])
 
