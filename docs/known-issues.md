@@ -1,5 +1,13 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：資料與證據查核
+
+新增`tronclass/evidence.py`，只做連結與計數，不判定事實：`assignments`與`course_work`每筆作業加上`related_announcements`（同課程、標題或內容提到作業簡稱的公告，依發布時間排序）、`latest_related_announcement_id`，提到截止或繳交變更時加`evidence_note`；範例資料中作業三連到A02與A04。`grade_overview`每項加上`calculation`並列出`unpublished_items`。
+
+每輪查詢記錄`evidence`：各呼叫的工具、範圍、筆數與狀態（ok／empty／failed），以及問題提到但可見作業中不存在的`unmatched_mentions`。`evidence`送入回答模型的上下文（已獲授權），模型回答與直接回覆後再由程式附加固定的「查核」說明。查詢工具失敗時不呼叫回答模型，回傳`route=tool_failure`的程式說明；已保存的變更先列確認表。
+
+回答提示新增一行欄位說明，prompt hash改為`3d4611f5…`，context hash不變。限制：簡稱比對是字面比對，公告用其他寫法（例如「HW3」）時不會連結；`unmatched_mentions`只辨識「作業／心得報告／Lab＋序號」。由程式產生的排程與工作負擔回答不附加查核說明。測試：`tests/test_evidence_checks.py`。
+
 ## 2026-12-11：寫入對象與數值核對
 
 寫入前的`verify_actions`把同名檢查擴大為一般對象檢查：有完整ID時目標須在其中；有名稱（完整名稱或其他待辦沒有的3字以上片段）時目標須是被提到的待辦，同名者仍需已確認焦點；兩者皆無時只接受已確認的目前任務。已確認焦點不能覆蓋訊息中提到的另一個名稱。

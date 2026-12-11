@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 
 from tronclass.config import Settings
 from tronclass.database import CourseRepository, DATASETS
+from tronclass.evidence import grade_calculation, with_related_announcements
 from tronclass.planning import PLANNING_TOOLS, TASK_FIELD_SEMANTICS, PlannerRepository, build_plan, planner_path, revision
 from tronclass.task_presentation import task_labels
 from tronclass.workload import workload_analysis
@@ -28,7 +29,9 @@ def create_server(settings):
         def query(course_id: str | None = None) -> dict:
             data = {"records": course.course_records(student, course_id, section)}
             if section == 'assignments':
-                data['official_announcements'] = course.course_records(student, course_id, 'announcements')
+                announcements = course.course_records(student, course_id, 'announcements')
+                data['records'] = [with_related_announcements(a, announcements) for a in data['records']]
+                data['official_announcements'] = announcements
             return data
         return query
 
@@ -83,7 +86,7 @@ def create_server(settings):
         submissions = {s['assignment_id']:s for s in course.course_records(student, course_id, 'submissions')}
         announcements = course.course_records(student, course_id, 'announcements')
         tasks = {t.get('assignment_id'):t['task_id'] for t in planner.state()['tasks'] if t.get('assignment_id')}
-        return {'records':[dict(a, submission_record=submissions.get(a['assignment_id']),
+        return {'records':[dict(with_related_announcements(a, announcements), submission_record=submissions.get(a['assignment_id']),
              announcements=[n for n in announcements if n['course_id']==a['course_id']],
              registered_task_id=tasks.get(a['assignment_id']),
              planning_note='原始 due 可能已被公告更正；匯入時請指定核對後期限與個人預估工時。') for a in assignments]}
@@ -96,12 +99,16 @@ def create_server(settings):
         for c in course.course_records(student, course_id, 'courses'):
             visible=[x for x in items if x['course_id']==c['course_id'] and x['score_published'] and x['score'] is not None]
             known=[x for x in visible if x['weight_percent'] is not None]
-            records.append(dict(course_id=c['course_id'],name=c['name'],items=visible,
+            unpublished=[dict(grade_item_id=x['grade_item_id'],title=x['title'],weight_percent=x['weight_percent'])
+                         for x in items if x['course_id']==c['course_id'] and x not in visible]
+            records.append(dict(course_id=c['course_id'],name=c['name'],
+                items=[dict(x,calculation=grade_calculation(x)) if x['weight_percent'] is not None else x for x in visible],
+                unpublished_items=unpublished,
                 published_weight_percent=round(sum(x['weight_percent'] for x in known),6),
                 earned_points=round(sum(x['score']*x['weight_percent']/100 for x in known),6),
                 missing_weight_ids=[x['grade_item_id'] for x in visible if x['weight_percent'] is None],
                 final_grade=totals.get(c['course_id'],{}).get('final_grade'),
-                note='以分項自身配分計算，不按目前資料筆數均分成績類別；未公布不等於零分。'))
+                note='以分項自身配分計算，不按目前資料筆數均分成績類別；未公布不等於零分。calculation 列出每項分數乘配分的貢獻。'))
         return {'records':records}
 
     @server.tool(description="讀取目前學生的待辦與全部可用時段", annotations=readonly)
