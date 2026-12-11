@@ -42,10 +42,13 @@ def test_every_interface_string_has_an_english_translation():
         if isinstance(node, ast.Assign) and node.targets[0].id in {"SECTIONS", "THINKING_LABELS", "COLUMN_NAMES"}:
             mapping = ast.literal_eval(node.value)
             keys |= set(mapping if node.targets[0].id == "SECTIONS" else mapping.values())
-    from tronclass.planner_ui import RISKS, SOURCES
+    from tronclass.planner_ui import LOG_CHANNELS, LOG_DECISIONS, LOG_FILTERS, RISKS, SOURCES
+    from tronclass.plan_response import legend
     from tronclass.planning import IMPORTANCE, STATUSES
     from tronclass.workload_view import ISSUE_TEXT
     keys |= {*RISKS.values(), *SOURCES.values(), *IMPORTANCE.values(), *STATUSES.values(), *ISSUE_TEXT.values(),
+             *LOG_FILTERS.values(), *LOG_CHANNELS.values(), *LOG_DECISIONS.values(),
+             *(value for row in legend("zh") for value in row.values()),
              "未驗證（System 1）", "尚未獨立查證"}
     missing = sorted(key for key in keys if CJK.search(key) and key not in EN)
     assert not missing

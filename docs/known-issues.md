@@ -1,5 +1,13 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：操作紀錄、拒絕紀錄、資料區塊跳脫與隔離驗收
+
+planner.db新增`operation_log`表，依學生分開。伺服器的所有寫入工具（聊天的`apply_learning_updates`與表單工具）改走同一個`write`：成功時與資料在同一交易寫入紀錄，失敗時另記failed與清理過的錯誤（`clean_error`移除URL與本機路徑並限制長度）。只記工具、對象ID與變更欄位名稱，不記內容。寫入檢查拒絕（沒有修改要求、格式無效、回顧時同時寫入、對象或數值不符）時，由writer角色呼叫`log_denied_operation`記為denied／not_run。新增唯讀工具`operation_log`，兩個新工具都不在模型的工具目錄或寫入操作中。「待辦與時段」新增「操作紀錄」表，可依結果篩選。
+
+assistant路徑送給模型的資料區塊改用`data_block`，把`< > &`跳脫成`&lt; &gt; &amp;`（已獲授權；System 1 不變），規劃與回答提示各加一行說明，prompt hash改為`9ba24e38…`。注入測試把關閉標籤與指令放在公告、討論區與任務名稱，確認標籤不被破壞、讀取問題不寫入、寫入不能改到沒提到的任務，且拒絕會留下紀錄。隔離測試在同一個planner.db、conversations.db放兩位學生，確認待辦、操作紀錄與聊天室互不可見，對方任務無法修改，學生身分不符時拒絕。匯出隱私測試涵蓋協作紀錄、操作紀錄與工具錯誤。
+
+限制：表單與聊天之外直接操作資料庫不會留下紀錄；同一mutation_id重送時沿用先前結果，不重複記錄。測試：`tests/test_security_audit.py`、`tests/test_export_privacy.py`。
+
 ## 2026-12-11：代理協作角色與協作紀錄
 
 新增`tronclass/agents.py`，把既有流程定義成七個角色（context、planner、write_guard、writer、retriever、answerer、renderer），以`RoleGateway`依角色檢查工具權限：retriever只能用伺服器標示`read_only_hint`的工具，writer只能用保存工具，模型角色沒有工具。越權呼叫記為denied、不送到伺服器。`Trace`記錄每一步的角色、動作、工具、決策、結果、耗時與摘要，順序倒退時中止；結果存於`metadata.collaboration`，網頁「來源與工具紀錄」新增「協作紀錄」表，JSON匯出也包含。

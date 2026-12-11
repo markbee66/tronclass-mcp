@@ -318,6 +318,37 @@ def render_course_import(settings, reference, lang, mcp_host):
                 st.error(tr_message(str(exc)))
 
 
+LOG_FILTERS = {"all": "全部", "succeeded": "成功", "failed": "失敗", "not_run": "未執行（已拒絕）"}
+LOG_CHANNELS = {"chat": "聊天", "form": "表單"}
+LOG_DECISIONS = {"allowed": "允許", "denied": "拒絕"}
+
+
+def render_operation_log(settings, labels, lang, mcp_host):
+    """Who changed what, from chat or the forms; field names only, never their contents."""
+    st.subheader(tr("操作紀錄", lang))
+    st.caption(tr("聊天與表單的每次寫入，以及寫入檢查拒絕的操作。只記錄欄位名稱，不記錄內容。", lang))
+    outcome = st.selectbox(tr("結果篩選", lang), list(LOG_FILTERS), format_func=lambda key: tr(LOG_FILTERS[key], lang),
+                           key="operation_log_outcome")
+    try:
+        log, _ = call_mcp(settings, "operation_log", {"outcome": None if outcome == "all" else outcome}, host=mcp_host)
+    except ModelError as exc:
+        st.error(tr_message(str(exc)))
+        return
+    if not log["records"]:
+        st.info(tr("沒有符合的操作紀錄。", lang))
+        return
+    st.dataframe([{
+        tr("時間（UTC）", lang): row["created_at"].replace("T", " ").replace("+00:00", ""),
+        tr("來源", lang): tr(LOG_CHANNELS.get(row["channel"], row["channel"]), lang),
+        tr("工具", lang): row["tool"],
+        tr("對象", lang): tr("、", lang).join(labels.get(key, key) for key in row["targets"]) or "—",
+        tr("變更欄位", lang): ", ".join(row["fields"]) or "—",
+        tr("決策", lang): tr(LOG_DECISIONS.get(row["decision"], row["decision"]), lang),
+        tr("結果", lang): tr(LOG_FILTERS.get(row["outcome"], row["outcome"]), lang),
+        tr("錯誤", lang): row["error"] or "—",
+    } for row in log["records"]], hide_index=True, width="stretch")
+
+
 def render_planner(settings, state, *, mcp_host=None):
     lang = current_language()
     reference = datetime.fromisoformat(settings.reference_time)
@@ -335,3 +366,5 @@ def render_planner(settings, state, *, mcp_host=None):
     render_availability(settings, state, reference, lang, mcp_host)
     st.divider()
     render_goals(settings, state, lang, mcp_host)
+    st.divider()
+    render_operation_log(settings, labels, lang, mcp_host)

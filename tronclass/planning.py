@@ -2,9 +2,10 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date as calendar_date, datetime, time, timedelta
+from datetime import date as calendar_date, datetime, time, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -42,6 +43,34 @@ PLAN_FIELD_SEMANTICS = {
     'scheduled[].remaining_after_plan': dict(value_kind='plan_prediction', description='假設照計畫執行後的預測剩餘分鐘；沒有改寫任務已保存的 remaining_minutes。'),
     'capacity': dict(value_kind='analysis', description='各未完成待辦的截止前容量檢查，與工作負擔分析同一規則：risk 是風險代碼，issues 是原因代碼，shortfall_minutes 是到該截止時間（含較早截止與前置工作）缺少的已登錄分鐘；不是排程結果。'),
 }
+
+
+SENSITIVE = re.compile(r'https?://\S+|[A-Za-z]:[\\/]\S*|(?<![\w.])/(?:[^\s/]+/)+[^\s/]*')
+LOG_OUTCOMES = ('succeeded', 'failed', 'not_run')
+
+
+def clean_error(message, limit=200):
+    """Error text for the operation log: no URLs or local paths, bounded length."""
+    return SENSITIVE.sub('[已遮蔽]', str(message))[:limit]
+
+
+def describe_operation(update, result=None):
+    """(tool, target IDs, changed field names) of one requested write; never the values."""
+    if not isinstance(update, dict) or not isinstance(update.get('arguments'), dict):
+        return 'invalid', [], []
+    tool, args = str(update.get('tool'))[:64], update['arguments']
+    keys = ('task_id', 'goal_id', 'slot_id', 'assignment_id')
+    targets = [str(args[key])[:64] for key in keys if args.get(key)]
+    for key in keys[:3]:
+        if isinstance(result, dict) and result.get(key) and str(result[key]) not in targets:
+            targets.append(str(result[key]))
+    if tool == 'update_task_progress':
+        fields = [key for key, value in args.items() if key != 'task_id' and value is not None]
+    elif isinstance(args.get('changes'), dict):
+        fields = list(args['changes'])
+    else:
+        fields = [key for key in args if key not in keys]
+    return tool, targets[:20], sorted(str(field)[:64] for field in fields)[:30]
 
 
 def planner_path():
@@ -86,6 +115,9 @@ class PlannerRepository:
                 CREATE TABLE IF NOT EXISTS seeded (student_id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS goals (student_id TEXT NOT NULL, goal_id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(student_id, goal_id));
                 CREATE TABLE IF NOT EXISTS learning_mutations (student_id TEXT NOT NULL, mutation_id TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(student_id, mutation_id));
+                CREATE TABLE IF NOT EXISTS operation_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL, channel TEXT NOT NULL, tool TEXT NOT NULL, targets TEXT NOT NULL,
+                    fields TEXT NOT NULL, decision TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT);
             ''')
             con.execute('BEGIN IMMEDIATE')
             if not con.execute('SELECT 1 FROM seeded WHERE student_id=?', (student_id,)).fetchone():
@@ -115,7 +147,30 @@ class PlannerRepository:
             con.execute('BEGIN')
             return self._state(con)
 
-    def apply_updates(self, updates, expected_revision=None, mutation_id=None):
+    def _log(self, con, channel, entries, decision, outcome, error=None):
+        created = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        con.executemany(
+            'INSERT INTO operation_log(student_id,created_at,channel,tool,targets,fields,decision,outcome,error) '
+            'VALUES (?,?,?,?,?,?,?,?,?)',
+            [(self.student_id, created, channel, tool, json.dumps(targets, ensure_ascii=False), json.dumps(fields),
+              decision, outcome, None if error is None else clean_error(error)) for tool, targets, fields in entries])
+
+    def log_operations(self, channel, entries, decision, outcome, error=None):
+        with self.connect() as con:
+            self._log(con, channel, entries, decision, outcome, error)
+
+    def operations(self, outcome=None, limit=200):
+        """This student's operation log, newest first."""
+        sql = 'SELECT * FROM operation_log WHERE student_id=?' + (' AND outcome=?' if outcome else '')
+        params = (self.student_id, *([outcome] if outcome else []), limit)
+        with self.connect() as con:
+            rows = con.execute(sql + ' ORDER BY sequence DESC LIMIT ?', params).fetchall()
+        return [dict(sequence=row['sequence'], created_at=row['created_at'], channel=row['channel'], tool=row['tool'],
+                     targets=json.loads(row['targets']), fields=json.loads(row['fields']), decision=row['decision'],
+                     outcome=row['outcome'], error=row['error']) for row in rows]
+
+    def apply_updates(self, updates, expected_revision=None, mutation_id=None, *, audit=None):
+        """`audit=(channel, requested_updates)` logs each saved operation in the same transaction."""
         if not isinstance(updates,list) or not updates:
             raise ValueError('請提供更新內容。')
         with self.connect() as con:
@@ -139,6 +194,10 @@ class PlannerRepository:
             con.executemany('INSERT INTO availability VALUES (?,?,?,?)',[(self.student_id,s['slot_id'],s['start_at'],s['end_at']) for s in state['availability']])
             if mutation_id:
                 con.execute('INSERT INTO learning_mutations VALUES (?,?,?)',(self.student_id,mutation_id,json.dumps(results,ensure_ascii=False)))
+            if audit:
+                channel, requested = audit
+                for entry in zip(requested, results):
+                    self._log(con, channel, [describe_operation(*entry)], 'allowed', 'succeeded')
             return results
 
     def _apply(self, state, tool, args):
