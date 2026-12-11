@@ -6,13 +6,17 @@ def isolate_local_cloud_credentials(monkeypatch, tmp_path):
     """Tests never read or forward the person's real cloud credentials."""
     import tronclass.config
     import tronclass.connection_store
+    import tronclass.i18n
     import tronclass.mcp_bridge
     from tronclass.mcp_server import create_server
     monkeypatch.setattr(tronclass.config, "SECRETS_PATH", tmp_path / "no-secrets.toml")
     monkeypatch.setattr(tronclass.connection_store, "CONNECTION_PATH", tmp_path / "remote-connection.dpapi")
+    monkeypatch.setattr(tronclass.i18n, "LANGUAGE_PATH", tmp_path / "ui-language.json", raising=False)
     monkeypatch.setenv("TRONCLASS_PLANNER_DB_PATH", str(tmp_path / "planner.db"))
     monkeypatch.setenv("TRONCLASS_CONVERSATIONS_DB_PATH", str(tmp_path / "conversations.db"))
     monkeypatch.setattr(tronclass.mcp_bridge, "server_target", create_server)
+    # Older UI tests find widgets by their Chinese labels; English tests set "en" themselves.
+    monkeypatch.setenv("TRONCLASS_UI_LANGUAGE", "zh")
     for name in ("LLM_PROVIDER", "LLM_MAX_TOKENS", "OLLAMA_API_KEY", "OLLAMA_BASE_URL", "OLLAMA_MODEL", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN",
                  "CLOUDFLARE_MODEL", "CLOUDFLARE_GATEWAY_ID"):
         monkeypatch.delenv(name, raising=False)

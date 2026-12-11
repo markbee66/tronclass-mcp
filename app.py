@@ -16,10 +16,13 @@ from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
 from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
+from tronclass.task_presentation import task_labels
 from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
+from tronclass.i18n import LANGUAGES, current_language, default_language, duration, save_language, tr, tr_message
+from tronclass.workload import workload_summary
 
-st.set_page_config(page_title="TronClass 課業助理", page_icon="📚", layout="wide")
+st.set_page_config(page_title=tr("TronClass 課業助理", current_language()), page_icon="📚", layout="wide")
 
 SECTIONS = {
     "課程資訊": "courses",
@@ -67,31 +70,34 @@ COLUMN_NAMES = {
 
 
 def render_data(snapshot):
-    st.subheader("課程資料")
-    st.caption("資料來自 SQLite。這裡顯示原始紀錄；AI 回答不會改寫資料庫。")
+    st.subheader(tr("課程資料"))
+    st.caption(tr("資料來自 SQLite。這裡顯示原始紀錄；AI 回答不會改寫資料庫。"))
+    columns = st.columns(3)
+    for column, title, section in zip(columns, ["課程", "公告", "作業"], ["courses", "announcements", "assignments"]):
+        column.metric(tr(title), len(snapshot[section]))
     labels = {c["course_id"]: c["name"] for c in snapshot["courses"]}
-    course = st.selectbox("課程篩選", ["全部課程", *labels], format_func=lambda x: labels.get(x, x))
-    selected = st.selectbox("資料類別", list(SECTIONS))
+    course = st.selectbox(tr("課程篩選"), ["全部課程", *labels], format_func=lambda x: labels.get(x, tr(x)))
+    selected = st.selectbox(tr("資料類別"), list(SECTIONS), format_func=tr)
     rows = snapshot[SECTIONS[selected]]
     if course != "全部課程":
         rows = [r for r in rows if r.get("course_id", course) == course]
     if selected == "作業":
-        st.info("截止時間是作業欄位的原始值。另請查看同課程的公告，資料中保留了改期情境。")
+        st.info(tr("截止時間是作業欄位的原始值。另請查看同課程的公告，資料中保留了改期情境。"))
     if not rows:
-        st.info("此範圍沒有資料。")
+        st.info(tr("此範圍沒有資料。"))
         return
     if selected in {"公告", "講義段落", "附件文字與位置", "教材活動", "討論區（非官方）"}:
         for row in rows:
-            title = row.get("title") or row.get("section") or row.get("filename") or f"討論 {row.get('post_id')}"
+            title = row.get("title") or row.get("section") or row.get("filename") or tr("討論 {post}", post=row.get('post_id'))
             with st.expander(f"{labels.get(row.get('course_id'), '')} · {title}"):
                 location = " · ".join(str(row[k]) for k in (
                     "announcement_id", "source", "posted_at", "author", "locator_type", "locator"
                 ) if row.get(k) is not None)
                 if location:
                     st.caption(location)
-                st.text(row.get("content") or row.get("body_text") or "（沒有文字內容）")
+                st.text(row.get("content") or row.get("body_text") or tr("（沒有文字內容）"))
     else:
-        display = [{COLUMN_NAMES.get(k, k): v for k, v in row.items() if k != "local_path"} for row in rows]
+        display = [{tr(COLUMN_NAMES.get(k, k)): v for k, v in row.items() if k != "local_path"} for row in rows]
         st.dataframe(display, width="stretch", hide_index=True)
 
 
@@ -100,16 +106,70 @@ def run_summary(result):
     meta = result["metadata"]
     timing = meta.get("timing") or {}
     if meta.get("model_called") is False:
-        return f"未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {result['elapsed_seconds']:.2f} 秒"
-    parts = [result["model"], f"總計 {result['elapsed_seconds']:.2f} 秒"]
+        return tr("未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {seconds:.2f} 秒", seconds=result['elapsed_seconds'])
+    parts = [result["model"], tr("總計 {seconds:.2f} 秒", seconds=result['elapsed_seconds'])]
     if timing.get("model_request_seconds") is not None:
-        parts += [f"資料準備 {timing['preparation_seconds']:.2f} 秒", f"模型往返 {timing['model_request_seconds']:.2f} 秒"]
+        parts += [tr("資料準備 {seconds:.2f} 秒", seconds=timing['preparation_seconds']),
+                  tr("模型往返 {seconds:.2f} 秒", seconds=timing['model_request_seconds'])]
     usage = meta.get("usage")
     if isinstance(usage, dict) and usage.get("prompt_tokens") is not None:
-        parts.append(f"輸入 {usage['prompt_tokens']} / 輸出 {usage.get('completion_tokens', '未知')} token")
+        parts.append(tr("輸入 {prompt} / 輸出 {completion} token", prompt=usage['prompt_tokens'],
+                        completion=usage.get('completion_tokens', tr('未知'))))
     elif "usage" in meta:
-        parts.append("token 用量未提供")
-    return " · ".join([*parts, result["verification"]])
+        parts.append(tr("token 用量未提供"))
+    return " · ".join([*parts, tr(result["verification"])])
+
+
+def render_workload(state, reference_time):
+    """Saved remaining work against registered time; risk wording stays a capacity check."""
+    lang = current_language()
+    try:
+        summary = workload_summary(state["tasks"], state["availability"], reference_time)
+    except ValueError as exc:
+        st.warning(tr_message(str(exc)))
+        return
+    labels = task_labels(state["tasks"], lang=lang)
+    risky = len(summary["overdue"]) + len(summary["at_risk"])
+    columns = st.columns(4)
+    columns[0].metric(tr("剩餘工時"), duration(summary["remaining_minutes"], lang),
+                      help=tr("{count} 項未完成；{unknown} 項缺剩餘工時，未計入。", count=summary["open_tasks"],
+                              unknown=summary["unestimated_tasks"]))
+    columns[1].metric(tr("未來 {days} 天可用時間", days=summary["horizon_days"]), duration(summary["available_minutes"], lang),
+                      help=tr("已登錄的可用時段，重疊時段只計一次。"))
+    columns[2].metric(tr("{days} 天內截止的工時", days=summary["horizon_days"]), duration(summary["due_soon_minutes"], lang))
+    columns[3].metric(tr("高風險任務"), risky, help=tr("已逾期，或截止前已登錄時段不足以完成截止較早的工作。"))
+    if summary["overdue"]:
+        st.error(tr("已逾期：{tasks}", tasks=tr("、").join(labels[key] for key in summary["overdue"])))
+    if summary["at_risk"]:
+        st.warning(tr("截止前時間不足：{tasks}", tasks=tr("、").join(labels[key] for key in summary["at_risk"])))
+    st.caption(tr("情境時間 {time}。比較已保存的剩餘工時與已登錄的可用時段；未考慮前置任務，也不是排程。",
+                  time=reference_time.replace("T", " ")))
+
+
+def render_record(result, number):
+    """Every answer keeps its own summary and evidence; raw JSON stays available but folded."""
+    st.caption(run_summary(result))
+    meta = result["metadata"]
+    if not (result["sources"] or result["tool_calls"] or meta.get("updates")):
+        return
+    with st.expander(tr("來源與工具紀錄（第 {number} 則回答）", number=number)):
+        if result["sources"]:
+            st.markdown(f"**{tr('資料來源')}**")
+            st.dataframe([{tr("工具"): item.get("tool"), tr("課程"): item.get("course_id"), tr("編號"): item.get("id"),
+                           tr("標題"): item.get("title") or item.get("section") or item.get("locator")}
+                          for item in result["sources"]], hide_index=True, width="stretch")
+        if result["tool_calls"]:
+            st.markdown(f"**{tr('工具呼叫')}**")
+            st.dataframe([{tr("工具"): call.get("tool"),
+                           tr("參數"): json.dumps({k: v for k, v in call.items() if k != "tool"}, ensure_ascii=False)}
+                          for call in result["tool_calls"]], hide_index=True, width="stretch")
+        if meta.get("updates"):
+            st.markdown(f"**{tr('本輪保存結果')}**")
+            st.json(meta["updates"], expanded=False)
+        st.markdown(f"**{tr('完整紀錄')}**")
+        st.json({"sources": result["sources"], "tool_calls": result["tool_calls"], "mcp": meta.get("mcp"),
+                 "updates": meta.get("updates", []), "tool_results": meta.get("tool_results", []),
+                 "stages": meta.get("stages", [])}, expanded=False)
 
 
 def scroll_chat_to_bottom(revision, *, waiting=False):
@@ -198,82 +258,95 @@ def choose_model():
         invalidate_connection()
 
 
+def remember_language():
+    try:
+        save_language(st.session_state.ui_language)
+        st.session_state.pop("language_storage_error", None)
+    except OSError:
+        st.session_state.language_storage_error = True
+
+
 def main():
     initial_render = not st.session_state.get("page_initialized", False)
     st.session_state.page_initialized = True
-    st.title("📚 TronClass 課業助理")
+    st.session_state.setdefault("ui_language", default_language())
+    st.sidebar.selectbox("Language / 語言", list(LANGUAGES), format_func=LANGUAGES.get,
+                         key="ui_language", on_change=remember_language)
+    if st.session_state.get("language_storage_error"):
+        st.sidebar.warning(tr("無法保存語言設定，請確認本機使用者資料夾可寫入；目前選擇仍可使用。"))
+    st.title(tr("📚 TronClass 課業助理"))
     room_controls = st.sidebar.container()
     with st.sidebar:
-        st.header("模型設定")
+        st.header(tr("模型設定"))
         providers = {"ollama": "Ollama", "cloudflare": "Cloudflare → Claude"}
         # The page always opens on remote Ollama; LLM_PROVIDER and [app] provider still drive the CLI.
-        provider = st.selectbox("模型服務", list(providers), index=0,
+        provider = st.selectbox(tr("模型服務"), list(providers), index=0,
                                 format_func=providers.get, key="model_provider", on_change=invalidate_connection)
         try:
             defaults = Settings.from_env(provider=provider)
         except (ValueError, OSError) as exc:
-            st.error(f"設定有誤：{exc}")
+            st.error(tr("設定有誤：{error}", error=tr_message(str(exc))))
             st.stop()
         api_key = ""  # UI never falls back to a process-wide Ollama credential.
         remote = False
         if provider == "ollama":
-            mode = st.selectbox("Ollama 連線方式", ["本機 Ollama", "遠端 Ollama API"], index=1,
+            mode = st.selectbox(tr("Ollama 連線方式"), ["本機 Ollama", "遠端 Ollama API"], index=1, format_func=tr,
                                 key="ollama_mode", on_change=invalidate_connection)
             remote = mode == "遠端 Ollama API"
             mode_key = "remote" if remote else "local"
             if remote:
                 restore_remote_connection()
-            st.button("清除連線／金鑰", on_click=clear_connection)
+            st.button(tr("清除連線／金鑰"), on_click=clear_connection)
             base_url = st.text_input("API base URL", value="" if remote else defaults.base_url,
                                     key=f"base_url_ollama_{mode_key}",
                                     on_change=change_remote_connection if remote else invalidate_connection,
-                                    placeholder="https://<目前入口>/v1", help="需包含 /v1；金鑰不可放在網址中。" +
-                                    (f"先連線 ZeroTier，再填入 {config.ZEROTIER_GATEWAY_URL}；此固定 VPN 位址可用 HTTP。" if remote else ""))
+                                    placeholder=tr("https://<目前入口>/v1"), help=tr("需包含 /v1；金鑰不可放在網址中。") +
+                                    (tr("先連線 ZeroTier，再填入 {url}；此固定 VPN 位址可用 HTTP。", url=config.ZEROTIER_GATEWAY_URL) if remote else ""))
             if remote:
                 api_key = st.text_input("API key", type="password", key="remote_api_key",
                                         on_change=change_remote_connection,
-                                        help="使用目前 Windows 帳戶加密保存，下次開啟自動帶入。遠端請使用 HTTPS，指定 ZeroTier 閘道可在 VPN 內使用 HTTP。")
-                st.caption("網址與金鑰會自動記住；清除連線可刪除保存設定。")
+                                        help=tr("使用目前 Windows 帳戶加密保存，下次開啟自動帶入。遠端請使用 HTTPS，指定 ZeroTier 閘道可在 VPN 內使用 HTTP。"))
+                st.caption(tr("網址與金鑰會自動記住；清除連線可刪除保存設定。"))
                 model = config.REMOTE_OLLAMA_MODEL
-                st.markdown(f"模型名稱：`{model}`")
+                st.markdown(tr("模型名稱：`{model}`", model=model))
                 if st.session_state.get("remote_model_setting") != model:
                     invalidate_connection()
                     st.session_state.remote_model_setting = model
             else:
-                model = st.text_input("模型名稱", value=defaults.model,
+                model = st.text_input(tr("模型名稱"), value=defaults.model,
                                       key="model_name_ollama_local", on_change=invalidate_connection,
-                                      placeholder="填入 ollama list 的完整模型名稱與 tag")
+                                      placeholder=tr("填入 ollama list 的完整模型名稱與 tag"))
             if not remote and st.session_state.get("ollama_models"):
-                st.selectbox("從模型清單選擇", ["手動輸入", *st.session_state.ollama_models],
+                st.selectbox(tr("從模型清單選擇"), ["手動輸入", *st.session_state.ollama_models], format_func=tr,
                              key="ollama_model_choice", on_change=choose_model)
-            check_connection = st.button("檢查連線")
+            check_connection = st.button(tr("檢查連線"))
             # Check restored credentials once when a page session opens, never on ordinary reruns.
             if initial_render and remote and base_url.strip() and api_key.strip():
                 check_connection = True
             if st.session_state.get("connection_storage_error"):
-                st.warning(st.session_state.connection_storage_error)
+                st.warning(tr_message(st.session_state.connection_storage_error))
             if st.session_state.get("ollama_connected") and not check_connection:
-                st.success("模型服務已連線")
+                st.success(tr("模型服務已連線"))
                 if not st.session_state.ollama_models:
-                    st.warning("服務尚未提供模型，請聯絡負責人。")
+                    st.warning(tr("服務尚未提供模型，請聯絡負責人。"))
                 elif model and model not in st.session_state.ollama_models:
-                    st.warning("清單中沒有此模型名稱，請確認名稱與 tag。")
+                    st.warning(tr("清單中沒有此模型名稱，請確認名稱與 tag。"))
         else:
-            base_url = st.text_input("模型服務網址", value=defaults.base_url, key="base_url_cloudflare", disabled=True)
-            model = st.text_input("模型名稱", value=defaults.model, key="model_name_cloudflare",
+            base_url = st.text_input(tr("模型服務網址"), value=defaults.base_url, key="base_url_cloudflare", disabled=True)
+            model = st.text_input(tr("模型名稱"), value=defaults.model, key="model_name_cloudflare",
                                   placeholder="anthropic/claude-…")
-            check_connection = st.button("檢查憑證")
+            check_connection = st.button(tr("檢查憑證"))
         temperature = st.number_input("Temperature", min_value=0.0, max_value=1.0 if provider == "cloudflare" else 2.0,
                                       value=defaults.temperature, step=0.1, key=f"temperature_{provider}")
         if provider == "cloudflare":
-            st.caption("金鑰從本機設定讀取。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。")
+            st.caption(tr("金鑰從本機設定讀取。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。"))
         max_tokens = defaults.max_tokens
         if provider == "ollama":
-            limit_output = st.checkbox("自訂輸出長度上限", value=defaults.max_tokens is not None,
+            limit_output = st.checkbox(tr("自訂輸出長度上限"), value=defaults.max_tokens is not None,
                                        key="limit_output_ollama")
-            max_tokens = int(st.number_input("最大輸出 token", min_value=1,
+            max_tokens = int(st.number_input(tr("最大輸出 token"), min_value=1,
                 value=defaults.max_tokens or 8192, step=1024, key="max_tokens_ollama")) if limit_output else None
-            st.caption("未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。")
+            st.caption(tr("未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。"))
         thinking = "default"
         if provider == "ollama":
             default_thinking = "medium" if defaults.thinking == "on" else defaults.thinking
@@ -281,26 +354,26 @@ def main():
                 # An already open page may still carry the old three-option value.
                 del st.session_state["thinking_ollama"]
                 default_thinking = "medium"
-            thinking = st.selectbox("思考模式", list(THINKING_LABELS), format_func=THINKING_LABELS.get,
+            thinking = st.selectbox(tr("思考模式"), list(THINKING_LABELS), format_func=lambda k: tr(THINKING_LABELS[k]),
                                     index=list(THINKING_LABELS).index(default_thinking), key="thinking_ollama",
-                                    help="模型預設沿用伺服器設定；關閉、低、中與最高需模型服務支援。")
-            st.caption("Qwen3.8 的模型預設為 xhigh；降低思考強度不保證整體回答更快。")
-        reference_time = st.text_input("固定情境時間", value=defaults.reference_time)
-        st.caption("這是模擬資料的參考時間，非電腦目前時間。比較測試時請維持相同設定。")
+                                    help=tr("模型預設沿用伺服器設定；關閉、低、中與最高需模型服務支援。"))
+            st.caption(tr("Qwen3.8 的模型預設為 xhigh；降低思考強度不保證整體回答更快。"))
+        reference_time = st.text_input(tr("固定情境時間"), value=defaults.reference_time, key="reference_time")
+        st.caption(tr("這是模擬資料的參考時間，非電腦目前時間。比較測試時請維持相同設定。"))
 
     connection_error = ""
     if provider == "ollama":
         if not base_url.strip():
-            connection_error = "請填入 API base URL，需包含 /v1。"
+            connection_error = tr("請填入 API base URL，需包含 /v1。")
         elif remote and not api_key.strip():
-            connection_error = "請填入遠端 API key。"
+            connection_error = tr("請填入遠端 API key。")
         else:
             try:
                 validate_ollama_connection(base_url.strip(), api_key.strip())
             except ModelError as exc:
                 connection_error = str(exc)
     if connection_error and check_connection:
-        st.sidebar.error(connection_error)
+        st.sidebar.error(tr_message(connection_error))
 
     try:
         # Keep data browsing available while rejecting unsafe connection input.
@@ -313,13 +386,13 @@ def main():
         mcp_host = session_mcp_host(st.session_state, settings)
         planner_state, mcp_metadata = call_mcp(settings, "planning_state", host=mcp_host)
     except (DataError, ModelError, ValueError, OSError) as exc:
-        st.error(str(exc))
+        st.error(tr_message(str(exc)))
         st.stop()
 
     try:
         conversations = ConversationRepository(conversation_path(), source_identity(settings.db_path), settings.student_id)
     except ConversationError as exc:
-        st.error(str(exc))
+        st.error(tr_message(str(exc)))
         st.stop()
 
     with st.sidebar:
@@ -328,123 +401,123 @@ def main():
                 client = create_model_client(settings, api_key=api_key)
                 if isinstance(client, CloudflareClaudeClient):
                     client.check_credentials()
-                    st.success("Cloudflare token 有效")
-                    st.caption("此檢查只確認憑證有效；模型權限與額度需透過實際問答確認。")
+                    st.success(tr("Cloudflare token 有效"))
+                    st.caption(tr("此檢查只確認憑證有效；模型權限與額度需透過實際問答確認。"))
                 else:
                     models = client.list_models()
                     if remote and model not in models:
-                        raise ModelError(f"遠端服務缺少指定模型 {model}，請聯絡負責人安裝或確認入口；不會改用其他模型。")
+                        raise ModelError(tr("遠端服務缺少指定模型 {model}，請聯絡負責人安裝或確認入口；不會改用其他模型。", model=model))
                     st.session_state.ollama_connected = True
                     st.session_state.ollama_models = models
                     st.rerun()
             except ModelError as exc:
                 st.session_state.ollama_connected = False
                 st.session_state.ollama_models = []
-                st.error(str(exc))
+                st.error(tr_message(str(exc)))
         st.divider()
-        st.success("SQLite 已連線")
-        st.caption(f"本機 MCP 已連線 · {mcp_metadata['protocol_version']}")
+        st.success(tr("SQLite 已連線"))
+        st.caption(tr("本機 MCP 已連線 · {version}", version=mcp_metadata['protocol_version']))
         st.write(snapshot["student"]["name"])
-        st.caption(f"{settings.student_id} · 所有資料皆為虛構")
+        st.caption(tr("{student} · 所有資料皆為虛構", student=settings.student_id))
         try:
             with room_controls:
                 room = render_rooms(conversations)
                 st.divider()
         except ConversationError as exc:
-            st.error(str(exc))
+            st.error(tr_message(str(exc)))
             st.stop()
 
-    columns = st.columns(3)
-    for column, title, section in zip(columns, ["課程", "公告", "作業"], ["courses", "announcements", "assignments"]):
-        column.metric(title, len(snapshot[section]))
+    render_workload(planner_state, settings.reference_time)
 
-    chat_tab, data_tab, planner_tab = st.tabs(["課業問答", "資料查詢", "待辦與時段"])
+    chat_tab, data_tab, planner_tab = st.tabs([tr("課業問答"), tr("資料查詢"), tr("待辦與時段")])
     with planner_tab:
         render_planner(settings, planner_state, mcp_host=mcp_host)
     with data_tab:
         render_data(snapshot)
     with chat_tab:
         if connection_error or not settings.model or not settings.base_url:
-            st.warning(connection_error or "請完成模型設定；Cloudflare 需設定帳戶 ID，Ollama 需指定已安裝模型。資料查詢可直接使用。")
+            st.warning(tr_message(connection_error) or tr("請完成模型設定；Cloudflare 需設定帳戶 ID，Ollama 需指定已安裝模型。資料查詢可直接使用。"))
+        records = st.session_state.records
+        replies = sum(item["role"] == "assistant" for item in st.session_state.messages)
+        # Each saved turn adds one assistant reply and one record; older rooms may not line up.
+        paired = len(records) == replies
+        reply_number = 0
         for message in st.session_state.messages:
             with st.chat_message(message["role"]):
                 st.markdown(message["content"])
-        if st.session_state.records:
-            latest = st.session_state.records[-1]["result"]
-            st.caption(run_summary(latest))
+                if message["role"] == "assistant":
+                    reply_number += 1
+                    if paired:
+                        render_record(records[reply_number - 1]["result"], reply_number)
+        if records:
+            latest = records[-1]["result"]
+            if not paired:
+                render_record(latest, len(records))
             meta = latest["metadata"]
             if meta.get("thinking") == "off" and meta.get("reasoning_characters"):
-                st.warning("已要求關閉思考，但服務仍回傳思考內容；目前 Ollama 版本或模型可能不支援此設定。")
+                st.warning(tr("已要求關閉思考，但服務仍回傳思考內容；目前 Ollama 版本或模型可能不支援此設定。"))
             if latest["metadata"].get("finish_reason") == "length":
-                st.warning("模型回報回答未完成（length）。請取消或提高自訂輸出上限，並檢查剩餘上下文；調整後重新提問。此狀況已記錄於匯出結果。")
-            if latest["sources"] or latest["tool_calls"] or meta.get('updates'):
-                with st.expander("來源與工具紀錄"):
-                    st.json({"sources": latest["sources"], "tool_calls": latest["tool_calls"]})
-                    if meta.get("mcp"):
-                        st.json(meta["mcp"])
-                    st.json({'本輪保存結果':meta.get('updates',[]),
-                             '完整工具回傳':meta.get('tool_results',[]),
-                             '模型階段紀錄':meta.get('stages',[])})
+                st.warning(tr("模型回報回答未完成（length）。請取消或提高自訂輸出上限，並檢查剩餘上下文；調整後重新提問。此狀況已記錄於匯出結果。"))
             st.download_button(
-                "下載對話與執行紀錄（JSON）",
+                tr("下載對話與執行紀錄（JSON）"),
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),
                 file_name="tronclass_conversation.json", mime="application/json",
             )
         if remote and not connection_error and not st.session_state.get("ollama_connected"):
-            st.info("請先按「檢查連線」，確認遠端服務提供指定模型。")
+            st.info(tr("請先按「檢查連線」，確認遠端服務提供指定模型。"))
         can_chat = not connection_error and bool(settings.model and settings.base_url) and (
             not remote or st.session_state.get("ollama_connected", False))
         pending_turns = st.session_state.setdefault("pending_chat_turns", {})
         try:
             room_ids = {item["id"] for item in conversations.list_rooms()}
         except ConversationError as exc:
-            st.error(str(exc))
+            st.error(tr_message(str(exc)))
             st.stop()
         for pending_id, orphan in list(pending_turns.items()):
             if pending_id in room_ids:
                 continue
-            st.warning("有一份尚未保存的回答所屬聊天室已刪除。你仍可下載這份回答，原聊天室不會恢復。")
+            st.warning(tr("有一份尚未保存的回答所屬聊天室已刪除。你仍可下載這份回答，原聊天室不會恢復。"))
             st.markdown(orphan["answer"])
-            st.download_button("下載已刪聊天室的未儲存回答", json.dumps(orphan, ensure_ascii=False, indent=2),
+            st.download_button(tr("下載已刪聊天室的未儲存回答"), json.dumps(orphan, ensure_ascii=False, indent=2),
                                file_name="unsaved_answer.json", mime="application/json", key="orphan_download_" + pending_id)
-            if st.button("放棄這份回答", key="orphan_discard_" + pending_id):
+            if st.button(tr("放棄這份回答"), key="orphan_discard_" + pending_id):
                 del pending_turns[pending_id]
                 st.rerun()
         pending = pending_turns.get(room["id"])
         if pending:
-            st.warning("這份回答尚未保存。請先重試保存或下載留存；未保存前關閉網頁會遺失這份回答。")
-            st.error(pending["error"])
+            st.warning(tr("這份回答尚未保存。請先重試保存或下載留存；未保存前關閉網頁會遺失這份回答。"))
+            st.error(tr_message(pending["error"]))
             st.markdown(pending["answer"])
-            st.download_button("下載尚未儲存的回答", json.dumps(pending, ensure_ascii=False, indent=2),
+            st.download_button(tr("下載尚未儲存的回答"), json.dumps(pending, ensure_ascii=False, indent=2),
                                file_name="unsaved_answer.json", mime="application/json")
-            if st.button("重試保存回答"):
+            if st.button(tr("重試保存回答")):
                 try:
                     conversations.append(room["id"], pending["revision"], pending["question"], pending["answer"],
                                          pending["record"], pending["focus"])
                 except ConversationError as exc:
-                    st.error(str(exc))
+                    st.error(tr_message(str(exc)))
                 else:
                     del pending_turns[room["id"]]
                     restore_committed_turn(room, pending["question"], pending["answer"], pending["record"], pending["focus"])
                     st.rerun()
-            if st.button("放棄未儲存的回答"):
+            if st.button(tr("放棄未儲存的回答")):
                 del pending_turns[room["id"]]
                 st.rerun()
         try:
             render_task_choice(conversations, room, planner_state['tasks'], disabled=bool(pending))
         except ConversationError as exc:
-            st.error(str(exc))
-        question = st.chat_input("例如：資料結構作業三什麼時候截止？", disabled=not can_chat or bool(pending))
-        if st.session_state.failed_question and st.button("重新送出上一題", disabled=not can_chat):
+            st.error(tr_message(str(exc)))
+        question = st.chat_input(tr("例如：資料結構作業三什麼時候截止？"), disabled=not can_chat or bool(pending))
+        if st.session_state.failed_question and st.button(tr("重新送出上一題"), disabled=not can_chat):
             question = st.session_state.failed_question
         if can_chat and not pending and question and question.strip():
             try:
                 latest_room = conversations.load(room["id"])
             except ConversationError as exc:
-                st.error(str(exc))
+                st.error(tr_message(str(exc)))
                 st.stop()
             if latest_room["revision"] != room["revision"]:
-                st.error("此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。")
+                st.error(tr("此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。"))
                 st.stop()
             operations = st.session_state.setdefault('_learning_operations', {})
             operation_key = (question, latest_room['revision'])
@@ -455,14 +528,14 @@ def main():
             with st.chat_message("user"):
                 st.markdown(question)
             try:
-                with st.spinner("正在讀取課程資料並等待模型回答…"):
+                with st.spinner(tr("正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。"), show_time=True):
                     st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                     scroll_chat_to_bottom(st.session_state.chat_scroll_revision, waiting=True)
                     client = create_model_client(settings, api_key=api_key)
                     result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request)
             except (ModelError, DataError, ValueError, OSError) as exc:
                 st.session_state.failed_question = question
-                st.error(str(exc))
+                st.error(tr_message(str(exc)))
             else:
                 record = redact_connection({
                     "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -475,7 +548,7 @@ def main():
                 except ConversationError as exc:
                     pending_turns[room["id"]] = {"revision": latest_room["revision"], "question": safe_question, "error": str(exc),
                         "answer": safe_answer, "record": record, "focus": safe_focus}
-                    st.error(str(exc))
+                    st.error(tr_message(str(exc)))
                     st.rerun()
                 restore_committed_turn(latest_room, safe_question, safe_answer, record, safe_focus)
                 st.session_state.failed_question = None
