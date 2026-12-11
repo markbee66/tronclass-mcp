@@ -292,9 +292,30 @@ EN = {
     "已登錄可用時間": "Registered free time",
     "預計投入": "Planned",
     "本次可排餘額": "Unplanned budget",
-    "目前沒有可安排的任務，請確認可用時段、預估工時與前置任務。":
-        "Nothing can be scheduled now; check free time, estimates and prerequisites.",
     "未安排的任務": "Not scheduled",
+    "已逾期。": "Overdue.",
+    "截止前已登錄時間不足，缺 {minutes} 分鐘（含較早截止與前置的工作）。":
+        "Not enough registered time before the deadline: {minutes} min short (counting earlier deadlines and prerequisites).",
+    "欄位": "Columns",
+    "性質": "Kind",
+    "說明": "Meaning",
+    "欄位說明": "What the columns mean",
+    "風險提醒": "Risks",
+    "預計時段、預計投入、假設執行後剩餘": "Planned time, Planned, Left after plan",
+    "預測": "Prediction",
+    "本次排程的安排，尚未保存為實際進度。": "This plan's allocation; not saved as actual progress.",
+    "已記錄投入、已保存剩餘估計、已保存剩餘工時、狀態、剩餘工作說明、截止":
+        "Recorded time spent, Saved remaining estimate, Saved remaining, Status, What is left, Deadline",
+    "已保存資料": "Saved data",
+    "排程時待辦保存的值；排程不會修改。": "Values saved on the task when the plan was made; planning never changes them.",
+    "分析": "Analysis",
+    "預計結束是否晚於截止，以及截止前已登錄時間是否足夠；後者與工作負擔分析同一規則，含較早截止與前置的工作。":
+        "Whether planned work ends after the deadline, and whether registered time before the deadline is enough "
+        "(same rules as the workload analysis, counting earlier deadlines and prerequisites).",
+    "排序依據、未安排原因": "Why this order, Why not scheduled",
+    "排程規則": "Scheduling rules",
+    "排程工具依截止時間、前置任務、重要性與學習目標給出的理由。":
+        "Reasons from the scheduling tool, based on deadlines, prerequisites, importance and learning goals.",
     "目前已保存的實際進度": "Saved progress",
     "當時保存的實際進度": "Progress saved at that time",
     "引用第 {number} 則回答的原排程，未重新排程、未修改資料。表中工時與進度是當時保存的值，之後可能已更新。":

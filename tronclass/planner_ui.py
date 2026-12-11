@@ -41,18 +41,25 @@ def render_plan(plan, lang=None, names=None):
     columns[0].metric(tr("已登錄可用時間", lang), duration(plan["available_minutes"], lang))
     columns[1].metric(tr("預計投入", lang), duration(plan["total_minutes"], lang))
     columns[2].metric(tr("本次可排餘額", lang), duration(plan["remaining_minutes"], lang))
+    if view["warnings"]:
+        st.markdown(f"**{view['warnings_title']}**")
     for warning in view["warnings"]:
         st.warning(warning)
     if view["scheduled"]:
         st.dataframe(view["scheduled"], hide_index=True, width="stretch")
     else:
-        st.info(tr("目前沒有可安排的任務，請確認可用時段、預估工時與前置任務。", lang))
+        st.info(view["empty_scheduled"])
+    st.markdown(f"**{view['unscheduled_title']}**")
     if view["unscheduled"]:
-        st.markdown(f"**{tr('未安排的任務', lang)}**")
         st.dataframe(view["unscheduled"], hide_index=True, width="stretch")
+    else:
+        st.info(view["empty_unscheduled"])
     st.markdown(f"**{view['progress_title']}**")
     st.dataframe(view["progress"], hide_index=True, width="stretch")
+    st.markdown(f"**{view['legend_title']}**")
+    st.dataframe(view["legend"], hide_index=True, width="stretch")
     st.caption(view["footnote"])
+    st.caption(view["basis"])
 
 
 def render_schedule(settings, state, reference, labels, lang, mcp_host):

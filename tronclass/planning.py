@@ -40,6 +40,7 @@ PLAN_FIELD_SEMANTICS = {
        if collection != 'recorded_progress' or field != 'estimated_minutes'},
     'scheduled[].minutes': dict(value_kind='plan_allocation', description='本次預計投入分鐘，尚未記錄為實際投入。'),
     'scheduled[].remaining_after_plan': dict(value_kind='plan_prediction', description='假設照計畫執行後的預測剩餘分鐘；沒有改寫任務已保存的 remaining_minutes。'),
+    'capacity': dict(value_kind='analysis', description='各未完成待辦的截止前容量檢查，與工作負擔分析同一規則：risk 是風險代碼，issues 是原因代碼，shortfall_minutes 是到該截止時間（含較早截止與前置工作）缺少的已登錄分鐘；不是排程結果。'),
 }
 
 
@@ -379,7 +380,8 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
                 status='insufficient_registered_time' if needed is not None and minutes < needed else 'not_verified')
     recorded = [{key: item.get(key) for key in ('task_id', 'title', 'status',
                 'completed_minutes', 'remaining_minutes', 'progress_note')} for item in items.values()]
-    return dict(date=day,reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
+    from tronclass.workload import task_capacity  # workload builds on this module
+    return dict(date=day,capacity=task_capacity(tasks, availability, reference_time),reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
                 time_budget_minutes=budget_minutes,available_minutes=available,total_minutes=capacity-remaining,
                 remaining_minutes=remaining,scheduled=scheduled,unscheduled=unscheduled,
                 recorded_progress=recorded,field_semantics=PLAN_FIELD_SEMANTICS,

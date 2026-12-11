@@ -142,18 +142,22 @@ def risk_code(row):
     return 'ok'
 
 
-def task_risks(tasks, availability, reference_time):
-    """One risk code per open task, over every deadline; same rules as the analysis."""
+def task_capacity(tasks, availability, reference_time):
+    """Per open task, over every deadline: risk code, issue codes and the shortfall at its deadline."""
     now = moment(reference_time)
     open_tasks = [normalize_task(t) for t in tasks if t['status'] != 'done']
     deadlines = [moment(t['deadline']) for t in open_tasks if t['deadline']]
     until = max([*deadlines, now + timedelta(minutes=1)]).isoformat()
-    risks = {row['task_id']: risk_code(row)
-             for row in workload_analysis(tasks, availability, reference_time, until)['tasks']}
-    for task in open_tasks:
-        if not task['deadline']:
-            risks[task['task_id']] = 'no_deadline'
-    return {task['task_id']: risks[task['task_id']] for task in open_tasks}
+    rows = {row['task_id']: dict(risk=risk_code(row), issues=row['issues'], shortfall_minutes=row['shortfall_minutes'],
+                                 blocked_by=row['blocked_by'])
+            for row in workload_analysis(tasks, availability, reference_time, until)['tasks']}
+    no_deadline = dict(risk='no_deadline', issues=[], shortfall_minutes=0, blocked_by=[])
+    return {task['task_id']: rows.get(task['task_id'], no_deadline) for task in open_tasks}
+
+
+def task_risks(tasks, availability, reference_time):
+    """One risk code per open task, over every deadline; same rules as the analysis."""
+    return {key: row['risk'] for key, row in task_capacity(tasks, availability, reference_time).items()}
 
 
 def workload_summary(tasks, availability, reference_time, horizon_days=HORIZON_DAYS):
