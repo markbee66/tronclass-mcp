@@ -18,8 +18,12 @@ def test_chat_and_data_ui_share_backend_and_show_verification_state(monkeypatch)
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
     app.selectbox(key="ollama_mode").select("本機 Ollama").run()
     assert not app.exception
-    # Workload overview first (240 open minutes vs 120 registered; P02, P03, P06 lack time), then data-tab counts.
-    assert [metric.value for metric in app.metric] == ["4 小時 0 分", "2 小時 0 分", "4 小時 0 分", "3", "4", "10", "14"]
+    # Header first (240 open minutes vs 120 registered; P02, P03, P06 lack time; 120-minute gap), then tabs in
+    # display order: data counts, then the planner's workload analysis to 11/7 (remaining, needed incl.
+    # prerequisites, free time, gap).
+    assert [metric.value for metric in app.metric] == [
+        "4 小時 0 分", "2 小時 0 分", "4 小時 0 分", "3", "2 小時 0 分", "4", "10", "14",
+        "4 小時 0 分", "4 小時 0 分", "2 小時 0 分", "2 小時 0 分"]
     app.chat_input[0].set_value("資料結構作業三何時截止？").run()
     assert not app.exception
     assert len(requests) == 1 and requests[0].history == []

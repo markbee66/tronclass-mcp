@@ -14,7 +14,7 @@ from tronclass.workload import task_risks, workload_summary
 
 CJK = re.compile(r"[一-鿿]")
 UI_FILES = ["app.py", "tronclass/planner_ui.py", "tronclass/chat_ui.py", "tronclass/plan_response.py",
-            "tronclass/task_presentation.py"]
+            "tronclass/task_presentation.py", "tronclass/workload_view.py"]
 NOW = "2026-10-31T09:00:00+08:00"
 
 
@@ -44,7 +44,9 @@ def test_every_interface_string_has_an_english_translation():
             keys |= set(mapping if node.targets[0].id == "SECTIONS" else mapping.values())
     from tronclass.planner_ui import RISKS, SOURCES
     from tronclass.planning import IMPORTANCE, STATUSES
-    keys |= {*RISKS.values(), *SOURCES.values(), *IMPORTANCE.values(), *STATUSES.values(), "未驗證（System 1）", "尚未獨立查證"}
+    from tronclass.workload_view import ISSUE_TEXT
+    keys |= {*RISKS.values(), *SOURCES.values(), *IMPORTANCE.values(), *STATUSES.values(), *ISSUE_TEXT.values(),
+             "未驗證（System 1）", "尚未獨立查證"}
     missing = sorted(key for key in keys if CJK.search(key) and key not in EN)
     assert not missing
     assert not [value for value in EN.values() if CJK.search(value)]

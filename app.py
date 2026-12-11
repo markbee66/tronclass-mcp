@@ -130,7 +130,7 @@ def render_workload(state, reference_time):
         return
     labels = task_labels(state["tasks"], lang=lang)
     risky = len(summary["overdue"]) + len(summary["at_risk"])
-    columns = st.columns(4)
+    columns = st.columns(5)
     columns[0].metric(tr("剩餘工時"), duration(summary["remaining_minutes"], lang),
                       help=tr("{count} 項未完成；{unknown} 項缺剩餘工時，未計入。", count=summary["open_tasks"],
                               unknown=summary["unestimated_tasks"]))
@@ -138,11 +138,14 @@ def render_workload(state, reference_time):
                       help=tr("已登錄的可用時段，重疊時段只計一次。"))
     columns[2].metric(tr("{days} 天內截止的工時", days=summary["horizon_days"]), duration(summary["due_soon_minutes"], lang))
     columns[3].metric(tr("高風險任務"), risky, help=tr("已逾期，或截止前已登錄時段不足以完成截止較早的工作。"))
+    columns[4].metric(tr("時間缺口"), duration(summary["gap_minutes"], lang),
+                      help=tr("{days} 天內截止（含已逾期）的工作連同前置任務，超過同期已登錄時間的分鐘；缺工時的任務未計入。",
+                              days=summary["horizon_days"]))
     if summary["overdue"]:
         st.error(tr("已逾期：{tasks}", tasks=tr("、").join(labels[key] for key in summary["overdue"])))
     if summary["at_risk"]:
         st.warning(tr("截止前時間不足：{tasks}", tasks=tr("、").join(labels[key] for key in summary["at_risk"])))
-    st.caption(tr("情境時間 {time}。比較已保存的剩餘工時與已登錄的可用時段；未考慮前置任務，也不是排程。",
+    st.caption(tr("情境時間 {time}。比較已保存的剩餘工時（含未完成的前置任務）與已登錄的可用時段；這是容量檢查，不是排程。",
                   time=reference_time.replace("T", " ")))
 
 

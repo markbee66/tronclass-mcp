@@ -18,6 +18,7 @@ PLANNING_TOOLS = {
     "availability": "目前學生的可用時段，可依日期篩選",
     "learning_goals": "目前學生保存的學習目標、優先程度及關聯課程",
     "task_plan": "根據剩餘工時、可用時段、截止時間、學習目標及前置任務產生預計安排，允許先做部分工作；不代表實際完成",
+    "workload_overview": "依分析截止日彙整範圍內剩餘工時、連同前置任務共需工時、已登錄可用時間、時間缺口、等待中與缺工時任務，逐項列出無法如期完成或安排的原因；是截止前容量檢查，不是排程",
     "course_work": "課程作業與目前學生繳交狀態、官方公告及已登錄待辦的對應，匯入前核對最新期限與繳交方式",
     "grade_overview": "依已公布分項配分計算實得分數與已公布比例，兩者分開，不把未公布成績當零分",
 }
@@ -272,6 +273,29 @@ def registered_intervals(availability, begin, end):
     return merged
 
 
+def dependency_chain(items, key, complete, path=frozenset()):
+    """Unfinished work that must run for `key`, itself included.
+
+    None means the chain cannot run yet: a task in it is waiting, has no
+    estimate, is missing, or the dependencies form a cycle. Schedules and the
+    workload analysis share this definition so their reasons agree.
+    """
+    if key in path or key not in items:
+        return None
+    task = items[key]
+    if key in complete:
+        return set()
+    if task['status'] == 'waiting' or task['remaining_minutes'] is None:
+        return None
+    result = {key}
+    for dep in task['dependencies']:
+        chain = dependency_chain(items, dep, complete, path | {key})
+        if chain is None:
+            return None
+        result |= chain
+    return result
+
+
 def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *, goals=()):
     now = moment(reference_time)
     start = datetime.combine(calendar_date.fromisoformat(day),time.min,tzinfo=now.tzinfo)
@@ -294,23 +318,8 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
     effective = {k:deadline(t) for k,t in items.items()}
     # Propagate deadlines only through feasible dependency chains. Cycles/missing
     # work remain blocked instead of lending urgency to unrelated work.
-    def ancestors(key,path=frozenset()):
-        if key in path or key not in items:
-            return None
-        t=items[key]
-        if key in complete:
-            return set()
-        if t['status']=='waiting' or t['remaining_minutes'] is None:
-            return None
-        result={key}
-        for dep in t['dependencies']:
-            chain=ancestors(dep,path|{key})
-            if chain is None:
-                return None
-            result |= chain
-        return result
     for key in items:
-        chain=ancestors(key)
+        chain=dependency_chain(items,key,complete)
         for ancestor in chain or ():
             effective[ancestor]=min(effective[ancestor],deadline(items[key]))
     def order(t):

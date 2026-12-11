@@ -13,6 +13,7 @@ from tronclass.config import Settings
 from tronclass.database import CourseRepository, DATASETS
 from tronclass.planning import PLANNING_TOOLS, TASK_FIELD_SEMANTICS, PlannerRepository, build_plan, planner_path, revision
 from tronclass.task_presentation import task_labels
+from tronclass.workload import workload_analysis
 
 
 def create_server(settings):
@@ -62,6 +63,14 @@ def create_server(settings):
         state = planner.state()
         day = date or datetime.fromisoformat(settings.reference_time).date().isoformat()
         return build_plan(state["tasks"], state["availability"], day, settings.reference_time, time_budget_minutes, goals=state['goals'])
+
+    @server.tool(description=PLANNING_TOOLS['workload_overview'], annotations=readonly)
+    def workload_overview(course_id: str | None = None, date: str | None = None) -> dict:
+        global_scope(course_id)
+        if date is not None and len(date) != 10:
+            raise ValueError('分析截止日需為 YYYY-MM-DD。')
+        state = planner.state()
+        return workload_analysis(state['tasks'], state['availability'], settings.reference_time, date)
 
     @server.tool(description=PLANNING_TOOLS['learning_goals'], annotations=readonly)
     def learning_goals(course_id: str | None = None) -> dict:

@@ -80,9 +80,48 @@ EN = {
     "已逾期：{tasks}": "Overdue: {tasks}",
     "、": ", ",
     "截止前時間不足：{tasks}": "Not enough time before the deadline: {tasks}",
-    "情境時間 {time}。比較已保存的剩餘工時與已登錄的可用時段；未考慮前置任務，也不是排程。":
-        "Scenario time {time}. Compares saved remaining work with registered free time; "
-        "ignores prerequisites and is not a schedule.",
+    "情境時間 {time}。比較已保存的剩餘工時（含未完成的前置任務）與已登錄的可用時段；這是容量檢查，不是排程。":
+        "Scenario time {time}. Compares saved remaining work (including unfinished prerequisites) with registered "
+        "free time; this is a capacity check, not a schedule.",
+    "時間缺口": "Time gap",
+    "{days} 天內截止（含已逾期）的工作連同前置任務，超過同期已登錄時間的分鐘；缺工時的任務未計入。":
+        "Minutes by which work due within {days} days (including overdue work and prerequisites) exceeds the "
+        "registered free time; tasks without an estimate are not counted.",
+
+    # Workload analysis
+    "工作負擔分析": "Workload analysis",
+    "分析至（含當天）": "Analyze until (inclusive)",
+    "範圍內剩餘工時": "Remaining in range",
+    "連同前置任務共需": "Needed incl. prerequisites",
+    "範圍內可用時間": "Free time in range",
+    "工作負擔分析（至 {until}）": "Workload until {until}",
+    "依已保存的待辦與已登錄時段做截止前容量檢查，不是排程；本輪未修改任何資料。":
+        "A capacity check of saved tasks against registered free time before each deadline, not a schedule; "
+        "nothing was changed.",
+    "範圍內剩餘工時 {remaining} 分鐘，連同前置任務共需 {required} 分鐘；已登錄可用 {available} 分鐘；時間缺口 {gap} 分鐘。":
+        "Remaining work in range: {remaining} min; {required} min including prerequisites. "
+        "Registered free time: {available} min. Time gap {gap} min.",
+    "最早在 {deadline} 前出現缺口：需 {required} 分鐘，已登錄 {available} 分鐘，缺 {shortfall} 分鐘。":
+        "The first shortfall is before {deadline}: {required} min needed, {available} min registered, "
+        "{shortfall} min short.",
+    "各截止時間前的已登錄時間足以涵蓋需完成的已知工時。":
+        "Registered time before each deadline covers the known work due by then.",
+    "缺剩餘工時（未計入）": "No remaining estimate (not counted)",
+    "無截止時間（不計入缺口）": "No deadline (not counted in the gap)",
+    "範圍之後才截止": "Due after this range",
+    "時間足夠只代表已登錄時間的總量不短缺，不代表已安排時段或保證完成；實際先後請用任務排序。":
+        "Enough time only means registered time is not short in total; it is not a schedule or a guarantee. "
+        "Use the schedule for the order of work.",
+    "已超過截止時間。": "The deadline has passed.",
+    "截止前沒有已登錄的可用時段。": "No free time is registered before the deadline.",
+    "截止前已登錄時間不足。": "Not enough registered time before the deadline.",
+    "受阻於：{tasks}。": "Blocked by: {tasks}.",
+    "缺 {minutes} 分鐘。": "{minutes} min short.",
+    "截止前已登錄時間足夠。": "Enough registered time before the deadline.",
+    "截止前已登錄": "Registered before deadline",
+    "無法如期完成或安排的原因": "Why it may not finish or be scheduled",
+    "範圍內沒有未完成的待辦。": "No open tasks in this range.",
+    "前置受阻": "Blocked by prerequisite",
 
     # Tabs and chat
     "課業問答": "Ask",
@@ -271,9 +310,9 @@ EN = {
     "來源": "Source",
     "前置任務": "Prerequisites",
     "未能辨識的前置任務": "Unrecognised prerequisite",
-    "風險比較已保存的剩餘工時與截止前已登錄的可用時段，截止較早的任務會先占用時間；未考慮前置任務，也不是排程。":
-        "Risk compares saved remaining work with registered free time before each deadline, earlier deadlines first; "
-        "it ignores prerequisites and is not a schedule.",
+    "風險比較已保存的剩餘工時（含未完成的前置任務）與截止前已登錄的可用時段，截止較早的任務會先占用時間；這是容量檢查，不是排程。":
+        "Risk compares saved remaining work (including unfinished prerequisites) with registered free time before "
+        "each deadline, earlier deadlines first; it is a capacity check, not a schedule.",
     "已逾期": "Overdue",
     "時間不足": "Not enough time",
     "缺剩餘工時": "Needs estimate",

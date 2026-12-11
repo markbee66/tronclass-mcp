@@ -1,5 +1,13 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：工作負擔分析
+
+新增唯讀MCP工具`workload_overview`與`tronclass/workload.py`的`workload_analysis`：依分析截止日彙整範圍內剩餘工時、連同前置任務共需的工時、已登錄可用時間、時間缺口與最早缺口點，逐項列出原因代碼（overdue、waiting、needs_estimate、zero_remaining、blocked_by_dependency、no_availability、insufficient_time），另列等待中、缺工時、無截止及範圍之後的任務。聊天與「待辦與時段」共用`workload_view`；聊天只查排程或工作負擔且沒有寫入時由程式渲染，不增加模型請求。
+
+前置鏈判斷抽成`planning.dependency_chain`，排程與分析共用；未安排原因措辭一致。頁首風險與待辦表「風險」欄改用同一分析，已計入未完成前置任務的工時，修正前一版「未考慮前置任務」的限制；等待中的任務標為「等待中」，不再顯示「時間足夠」。逾期工作會先占用之後每個截止點的容量。
+
+規劃提示與查詢計畫schema加入工作負擔說明（已獲授權），prompt hash因此改變，舊評估結果不能直接比較。程式測試新增`tests/test_workload_analysis.py`；真實模型是否在工作量問題選用此工具仍需實測。
+
 ## 2026-12-11：英文介面、工作負擔總覽與排程顯示統一
 
 新增 English／中文介面切換，預設 English。介面字串以中文原文為鍵，`tests/test_english_ui.py` 用 AST 檢查每個介面字串都有英文翻譯。後端錯誤訊息只翻譯已知句子，其餘保留完整中文並標示。模型回答語言未改：英文提問仍可能得到中文回答，因為調整提示詞屬於 System 1 送出內容的變更，需另行授權。聊天中的排程回答仍輸出中文，因為它會作為歷史再送給模型。
