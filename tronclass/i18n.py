@@ -3,15 +3,24 @@
 Only the interface is translated. Course data, task names, model answers and the
 chat plan answer (sent back to the model as history) keep their own language.
 """
+import json
 import os
+from pathlib import Path
 import re
+import tempfile
 
 LANGUAGES = {"en": "English", "zh": "中文"}
+LANGUAGE_PATH = (
+    Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    / "TronClassAssistant" / "ui-language.json"
+)
 
 EN = {
     # Page and sidebar
     "TronClass 課業助理": "TronClass Study Assistant",
     "📚 TronClass 課業助理": "📚 TronClass Study Assistant",
+    "無法保存語言設定，請確認本機使用者資料夾可寫入；目前選擇仍可使用。":
+        "Cannot save the language setting; check that your user folder is writable. Your current selection still applies.",
     "模型設定": "Model settings",
     "模型服務": "Model service",
     "設定有誤：{error}": "Invalid settings: {error}",
@@ -504,8 +513,31 @@ CJK = re.compile(r"[　-ヿ一-鿿＀-￯]")
 
 
 def default_language():
+    try:
+        record = json.loads(LANGUAGE_PATH.read_text(encoding="utf-8"))
+        saved = record.get("language") if isinstance(record, dict) else None
+        if isinstance(saved, str) and saved in LANGUAGES:
+            return saved
+    except (OSError, ValueError):
+        pass
     value = os.getenv("TRONCLASS_UI_LANGUAGE", "en")
     return value if value in LANGUAGES else "en"
+
+
+def save_language(language):
+    if language not in LANGUAGES:
+        raise ValueError("Unsupported interface language")
+    LANGUAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LANGUAGE_PATH.parent,
+                                         prefix="ui-language-", suffix=".tmp", delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump({"language": language}, handle)
+        temporary.replace(LANGUAGE_PATH)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def current_language():

@@ -19,10 +19,10 @@ from tronclass.planner_ui import render_planner
 from tronclass.task_presentation import task_labels
 from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
-from tronclass.i18n import LANGUAGES, current_language, default_language, duration, tr, tr_message
+from tronclass.i18n import LANGUAGES, current_language, default_language, duration, save_language, tr, tr_message
 from tronclass.workload import workload_summary
 
-st.set_page_config(page_title=tr("TronClass 課業助理", default_language()), page_icon="📚", layout="wide")
+st.set_page_config(page_title=tr("TronClass 課業助理", current_language()), page_icon="📚", layout="wide")
 
 SECTIONS = {
     "課程資訊": "courses",
@@ -258,11 +258,22 @@ def choose_model():
         invalidate_connection()
 
 
+def remember_language():
+    try:
+        save_language(st.session_state.ui_language)
+        st.session_state.pop("language_storage_error", None)
+    except OSError:
+        st.session_state.language_storage_error = True
+
+
 def main():
     initial_render = not st.session_state.get("page_initialized", False)
     st.session_state.page_initialized = True
     st.session_state.setdefault("ui_language", default_language())
-    st.sidebar.selectbox("Language / 語言", list(LANGUAGES), format_func=LANGUAGES.get, key="ui_language")
+    st.sidebar.selectbox("Language / 語言", list(LANGUAGES), format_func=LANGUAGES.get,
+                         key="ui_language", on_change=remember_language)
+    if st.session_state.get("language_storage_error"):
+        st.sidebar.warning(tr("無法保存語言設定，請確認本機使用者資料夾可寫入；目前選擇仍可使用。"))
     st.title(tr("📚 TronClass 課業助理"))
     room_controls = st.sidebar.container()
     with st.sidebar:
