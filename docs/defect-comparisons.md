@@ -68,7 +68,7 @@
 
 **修正後。**
 
-- `tests/test_duplicate_task_scope.py`（5 項）：新增後的焦點是新 ID、模型誤選舊 ID 會被擋下、明確給出完整 ID 可以選取舊任務、重新開啟後仍然有效。
+- `tests/test_duplicate_task_scope.py`：新增後的焦點是新 ID、模型誤選舊 ID 會被擋下、明確給出完整 ID 可以選取舊任務、重新開啟後仍然有效。
 - `test_this_task_needs_a_confirmed_focus`：沒有已確認的焦點時，「這件」會要求使用者確認。
 - `test_wrong_target_becomes_a_saved_clarification_without_writes_or_queries`：資料不變，澄清回答保存在聊天室。
 
@@ -164,7 +164,7 @@ executed tools: courses, assignments, personal_tasks（沒有 task_plan）
 
 **修正。** 新增 `plan_checker`、`answer_checker`（程式）與 `plan_reviewer`、`answer_reviewer`（查核代理，獨立模型請求、沒有工具）。有可修正的問題時交回同一個角色修正一次，修正版由程式重新核對後決定採用哪一版；每次嘗試寫入 `metadata.handoffs`（輸入雜湊、輸出、問題、決定、理由），`verification` 寫實際結果。說明見 `docs/agent-collaboration.md`。下面第 7–11 項的「修正後」都經過這個流程。
 
-**程式證據。** `tests/test_review_flow.py`（15 項）：沒有問題時 4 次請求、交接紀錄欄位完整、查核代理只收到本階段輸出與跳脫後的證據、查核意見交回後採用修正版、修正版破壞證據時保留原版、需要使用者確認時不修正、查核代理失敗或格式錯誤時不重試並加註、截斷不修正。
+**程式證據。** `tests/test_review_flow.py`：沒有問題時 4 次請求、交接紀錄欄位完整、查核代理只收到本階段輸出與跳脫後的證據、查核意見交回後採用修正版、修正版破壞證據時保留原版、需要使用者確認時不修正、查核代理失敗或格式錯誤時不重試並加註、截斷不修正。
 
 ### 7. 回答與證據不一致
 
@@ -198,7 +198,7 @@ answerer：第 1 次 revise（outdated_deadline）→ 第 2 次 blocked
 
 修正版改成「網頁程式設計目前實得 27.5 分」時，採用修正版，`verification` 為「回答：已依查核意見修正並通過程式核對」。
 
-**程式證據。** `tests/test_answer_check.py`（21 項）：99 分在句子、表格列都會被找到；27.5、寫出的計算式與假設語句（「若期末要及格…」）通過；11/13 23:59、原欄位 11/06、表格列被找到；11/13 12:00 與「原本…已改為…」的說明通過。
+**程式證據。** `tests/test_answer_check.py`：99 分在句子、表格列都會被找到；27.5、寫出的計算式與假設語句（「若期末要及格…」）通過；11/13 23:59、原欄位 11/06、表格列被找到；11/13 12:00 與「原本…已改為…」的說明通過。
 
 **限制。** 字面比對：日期或分數要和作業名稱、課程名稱在同一句，或同一段前面提過，才會綁定；綁不到的不猜。只檢查期限與分數，其他數字（例如筆數、時數）交給查核代理。
 
@@ -227,7 +227,7 @@ answerer：第 1 次 revise（outdated_deadline）→ 第 2 次 blocked
 
 問題提到的項目全部查無時不查詢、不呼叫回答模型；同時問到存在與不存在的項目時，回答替查無項目寫日期或分數會被交回修正，仍寫就攔截。規劃模型沒有查詢就在直接回覆寫課程期限或分數，也會被交回修正，仍寫就攔截。所有查詢都是 0 筆時，由程式說明查了什麼。
 
-**程式證據。** `tests/test_insufficient_evidence.py`（7 項）、`tests/test_evidence_checks.py`。
+**程式證據。** `tests/test_insufficient_evidence.py`、`tests/test_evidence_checks.py`。
 
 **限制。** 「查無」只認得「作業N、Lab N」這類編號（沿用 `unmatched_mentions`）；其他說法的查無項目仍交給回答模型與查核代理。
 
@@ -281,7 +281,7 @@ P03 之後：completed_minutes=0, remaining_minutes=75（未變）
 
 **修正。** 新增 `tronclass/write_request.py`：先把訊息中的任務名稱與編號換成佔位符，再解析數值、期限、重要性與狀態，並把每個值綁到它前面最近的任務。名稱裡的「完成」不再算完成指令，只因名稱含「完成」就標記完成會被擋下；使用者沒要求的期限或重要性變更也會被擋下。
 
-**程式證據。** `tests/test_write_binding.py`（10 項）。
+**程式證據。** `tests/test_write_binding.py`。
 
 **限制。** 規則依字面：一句話提到兩項任務、數值卻寫在兩個名稱之外時，綁到前一個名稱；期限只認得 M/D、M月D日、YYYY-MM-DD 與常見的時間寫法。
 

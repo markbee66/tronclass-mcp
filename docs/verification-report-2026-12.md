@@ -8,7 +8,7 @@
 
 ## 版本與條件
 
-分支 `claude/workload-correctness-audit`，從 PR #18（`597c470`，英文介面）開始，共十個 commit：
+分支 `claude/workload-correctness-audit`，從 PR #18（`597c470`，英文介面）開始：
 
 | 項目 | commit | 內容 |
 |---|---|---|
