@@ -1,0 +1,545 @@
+"""Interface language. Chinese source strings are the keys; English is shown by default.
+
+Only the interface is translated. Course data, task names, model answers and the
+chat plan answer (sent back to the model as history) keep their own language.
+"""
+import os
+import re
+
+LANGUAGES = {"en": "English", "zh": "中文"}
+
+EN = {
+    # Page and sidebar
+    "TronClass 課業助理": "TronClass Study Assistant",
+    "📚 TronClass 課業助理": "📚 TronClass Study Assistant",
+    "模型設定": "Model settings",
+    "模型服務": "Model service",
+    "設定有誤：{error}": "Invalid settings: {error}",
+    "Ollama 連線方式": "Ollama connection",
+    "本機 Ollama": "Local Ollama",
+    "遠端 Ollama API": "Remote Ollama API",
+    "清除連線／金鑰": "Clear connection/key",
+    "https://<目前入口>/v1": "https://<current entry>/v1",
+    "需包含 /v1；金鑰不可放在網址中。": "Must include /v1; never put the key in the URL.",
+    "先連線 ZeroTier，再填入 {url}；此固定 VPN 位址可用 HTTP。":
+        " Connect ZeroTier first, then enter {url}; this fixed VPN address may use HTTP.",
+    "使用目前 Windows 帳戶加密保存，下次開啟自動帶入。遠端請使用 HTTPS，指定 ZeroTier 閘道可在 VPN 內使用 HTTP。":
+        "Encrypted with your Windows account and filled in next time. Remote connections need HTTPS; "
+        "the designated ZeroTier gateway may use HTTP inside the VPN.",
+    "網址與金鑰會自動記住；清除連線可刪除保存設定。": "The URL and key are remembered; Clear connection deletes them.",
+    "模型名稱：`{model}`": "Model: `{model}`",
+    "模型名稱": "Model name",
+    "填入 ollama list 的完整模型名稱與 tag": "Full model name and tag from ollama list",
+    "從模型清單選擇": "Choose from model list",
+    "手動輸入": "Enter manually",
+    "檢查連線": "Check connection",
+    "模型服務已連線": "Model service connected",
+    "服務尚未提供模型，請聯絡負責人。": "The service offers no models yet; contact the owner.",
+    "清單中沒有此模型名稱，請確認名稱與 tag。": "This model is not in the list; check the name and tag.",
+    "模型服務網址": "Model service URL",
+    "檢查憑證": "Check credentials",
+    "金鑰從本機設定讀取。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。":
+        "The key is read from local settings. Questions use Cloudflare account credit; Claude mode uses no seed.",
+    "自訂輸出長度上限": "Custom output limit",
+    "最大輸出 token": "Max output tokens",
+    "未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。":
+        "Unchecked: the model decides the length, within its context and the service's limits.",
+    "思考模式": "Thinking mode",
+    "模型預設": "Model default",
+    "關閉（非思考）": "Off (no thinking)",
+    "低（low）": "Low",
+    "中（medium）": "Medium",
+    "最高（xhigh）": "Highest (xhigh)",
+    "模型預設沿用伺服器設定；關閉、低、中與最高需模型服務支援。":
+        "Model default keeps the server setting; Off, Low, Medium and Highest need service support.",
+    "Qwen3.8 的模型預設為 xhigh；降低思考強度不保證整體回答更快。":
+        "Qwen3.8 defaults to xhigh; less thinking does not guarantee faster answers.",
+    "固定情境時間": "Scenario time",
+    "這是模擬資料的參考時間，非電腦目前時間。比較測試時請維持相同設定。":
+        "Reference time for the simulated data, not your computer's clock. Keep it fixed when comparing tests.",
+    "請填入 API base URL，需包含 /v1。": "Enter the API base URL, including /v1.",
+    "請填入遠端 API key。": "Enter the remote API key.",
+    "Cloudflare token 有效": "Cloudflare token is valid",
+    "此檢查只確認憑證有效；模型權限與額度需透過實際問答確認。":
+        "This only confirms the credentials; model access and credit show up when you ask a question.",
+    "遠端服務缺少指定模型 {model}，請聯絡負責人安裝或確認入口；不會改用其他模型。":
+        "The remote service lacks model {model}; ask the owner to install it or check the entry. No other model is used.",
+    "SQLite 已連線": "SQLite connected",
+    "本機 MCP 已連線 · {version}": "Local MCP connected · {version}",
+    "{student} · 所有資料皆為虛構": "{student} · all data is fictional",
+
+    # Workload overview
+    "剩餘工時": "Remaining work",
+    "{count} 項未完成；{unknown} 項缺剩餘工時，未計入。": "{count} open tasks; {unknown} without a remaining estimate are not counted.",
+    "未來 {days} 天可用時間": "Available, next {days} days",
+    "已登錄的可用時段，重疊時段只計一次。": "Registered free time; overlapping slots count once.",
+    "{days} 天內截止的工時": "Work due within {days} days",
+    "高風險任務": "Tasks at risk",
+    "已逾期，或截止前已登錄時段不足以完成截止較早的工作。":
+        "Overdue, or the registered time before the deadline cannot cover the work due by then.",
+    "已逾期：{tasks}": "Overdue: {tasks}",
+    "、": ", ",
+    "截止前時間不足：{tasks}": "Not enough time before the deadline: {tasks}",
+    "情境時間 {time}。比較已保存的剩餘工時與已登錄的可用時段；未考慮前置任務，也不是排程。":
+        "Scenario time {time}. Compares saved remaining work with registered free time; "
+        "ignores prerequisites and is not a schedule.",
+
+    # Tabs and chat
+    "課業問答": "Ask",
+    "資料查詢": "Course data",
+    "待辦與時段": "Tasks & schedule",
+    "請完成模型設定；Cloudflare 需設定帳戶 ID，Ollama 需指定已安裝模型。資料查詢可直接使用。":
+        "Finish the model settings: Cloudflare needs an account ID, Ollama an installed model. Course data works without them.",
+    "已要求關閉思考，但服務仍回傳思考內容；目前 Ollama 版本或模型可能不支援此設定。":
+        "Thinking was turned off but the service still returned reasoning; this Ollama version or model may not support it.",
+    "模型回報回答未完成（length）。請取消或提高自訂輸出上限，並檢查剩餘上下文；調整後重新提問。此狀況已記錄於匯出結果。":
+        "The model reported an incomplete answer (length). Remove or raise the output limit, check the remaining context, "
+        "then ask again. This is recorded in the export.",
+    "下載對話與執行紀錄（JSON）": "Download conversation and run log (JSON)",
+    "請先按「檢查連線」，確認遠端服務提供指定模型。": "Press “Check connection” first to confirm the remote service offers the model.",
+    "有一份尚未保存的回答所屬聊天室已刪除。你仍可下載這份回答，原聊天室不會恢復。":
+        "An unsaved answer belongs to a deleted chat. You can still download it; the chat will not come back.",
+    "下載已刪聊天室的未儲存回答": "Download the unsaved answer from the deleted chat",
+    "放棄這份回答": "Discard this answer",
+    "這份回答尚未保存。請先重試保存或下載留存；未保存前關閉網頁會遺失這份回答。":
+        "This answer is not saved yet. Retry saving or download it; closing the page now loses it.",
+    "下載尚未儲存的回答": "Download the unsaved answer",
+    "重試保存回答": "Retry saving",
+    "放棄未儲存的回答": "Discard the unsaved answer",
+    "例如：資料結構作業三什麼時候截止？": "e.g. When is Data Structures assignment 3 due?",
+    "重新送出上一題": "Resend the last question",
+    "此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。":
+        "This chat was updated in another tab. Reload and check the latest messages before sending.",
+    "正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。":
+        "Reading course data and waiting for the model… usually 10–20 s; complex questions can take over a minute.",
+    "未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {seconds:.2f} 秒":
+        "No model call · greeting fast reply, no course data read · total {seconds:.2f} s",
+    "總計 {seconds:.2f} 秒": "total {seconds:.2f} s",
+    "資料準備 {seconds:.2f} 秒": "preparation {seconds:.2f} s",
+    "模型往返 {seconds:.2f} 秒": "model round trip {seconds:.2f} s",
+    "輸入 {prompt} / 輸出 {completion} token": "input {prompt} / output {completion} tokens",
+    "未知": "unknown",
+    "token 用量未提供": "token usage not reported",
+    "尚未獨立查證": "Not independently verified",
+    "未驗證（System 1）": "Unverified (System 1)",
+    "來源與工具紀錄（第 {number} 則回答）": "Sources and tool log (answer {number})",
+    "資料來源": "Data sources",
+    "工具": "Tool",
+    "編號": "ID",
+    "標題": "Title",
+    "工具呼叫": "Tool calls",
+    "參數": "Arguments",
+    "本輪保存結果": "Saved in this turn",
+    "完整紀錄": "Full record",
+
+    # Chat rooms and task choice
+    "聊天室": "Chats",
+    "新增聊天室": "New chat",
+    "新聊天室": "New chat",
+    "選擇聊天室": "Choose chat",
+    "管理聊天室": "Manage chat",
+    "聊天室名稱": "Chat name",
+    "儲存聊天室名稱": "Save chat name",
+    "清除對話": "Clear messages",
+    "刪除聊天室": "Delete chat",
+    "刪除後將移除此聊天室的所有訊息與記憶。": "Deleting removes every message and memory in this chat.",
+    "確認刪除聊天室": "Confirm delete",
+    "取消刪除": "Cancel",
+    "對話會自動保存，直到你手動清除或刪除。": "Chats are saved automatically until you clear or delete them.",
+    "目前任務：": "Current task: ",
+    "目前任務已不在待辦清單中，請重新選擇。": "The current task is no longer in your list; choose again.",
+    "選擇目前任務": "Choose current task",
+    "同名待辦可依剩餘工時與工作說明選擇。選定後可用「這件任務」接續操作。":
+        "Tasks with the same name show their remaining work and notes. After choosing, you can say “this task”.",
+    "目前任務": "Current task",
+    "請選擇待辦": "Choose a task",
+    "選定任務": "Use this task",
+    "取消目前任務": "Clear current task",
+
+    # Course data tab
+    "課程資料": "Course data",
+    "資料來自 SQLite。這裡顯示原始紀錄；AI 回答不會改寫資料庫。":
+        "From SQLite. These are the raw records; AI answers never change the database. Course content is in Chinese.",
+    "課程篩選": "Course",
+    "全部課程": "All courses",
+    "資料類別": "Data type",
+    "截止時間是作業欄位的原始值。另請查看同課程的公告，資料中保留了改期情境。":
+        "Due dates are the assignment field's original values. Check the course's announcements too: some deadlines were changed.",
+    "此範圍沒有資料。": "No records in this range.",
+    "討論 {post}": "Post {post}",
+    "（沒有文字內容）": "(no text)",
+    "課程資訊": "Courses",
+    "授課教師": "Instructors",
+    "課程大綱": "Syllabus",
+    "公告": "Announcements",
+    "作業": "Assignments",
+    "我的繳交紀錄": "My submissions",
+    "教材活動": "Learning activities",
+    "講義段落": "Handout sections",
+    "附件": "Attachments",
+    "附件文字與位置": "Attachment text and location",
+    "線上測驗": "Online quizzes",
+    "我的測驗紀錄": "My quiz attempts",
+    "我的點名": "My attendance",
+    "成績配分": "Grade weights",
+    "我的成績明細": "My grade items",
+    "我的總成績": "My course grades",
+    "討論區（非官方）": "Discussion (unofficial)",
+    "停課日": "No-class days",
+    "課程": "Course",
+    "課程編號": "Course ID",
+    "名稱": "Name",
+    "內容": "Content",
+    "公告編號": "Announcement ID",
+    "發布時間": "Posted",
+    "發布人": "Author",
+    "作業編號": "Assignment ID",
+    "開始時間": "Start",
+    "系統截止時間": "System due date",
+    "繳交方式": "Submission",
+    "作業類型": "Type",
+    "章節": "Unit",
+    "已公布分數": "Published score",
+    "已公布實際得分": "Published actual score",
+    "成績已公布": "Score published",
+    "成績備註": "Score note",
+    "繳交時間": "Submitted",
+    "學號": "Student ID",
+    "點名時間": "Check-in",
+    "備註": "Note",
+    "檔名": "File name",
+    "格式": "Format",
+    "位置類型": "Location type",
+    "頁／投影片／段落": "Page/slide/section",
+    "段落標題": "Section title",
+    "教材內容": "Material text",
+    "課程簡介": "Introduction",
+    "英文簡介": "English introduction",
+    "評分方式": "Grading",
+    "遲交規則": "Late policy",
+    "教師姓名": "Instructor",
+    "角色": "Role",
+    "課程代碼": "Course code",
+    "科目代碼": "Subject code",
+    "學分": "Credits",
+    "星期": "Weekday",
+    "上課時間": "Class time",
+    "教室": "Room",
+    "配分比例": "Weight (%)",
+    "總成績已公布": "Course grade published",
+    "已公布總成績": "Published course grade",
+    "已公布原始成績": "Published raw grade",
+    "測驗編號": "Quiz ID",
+    "開放時間": "Opens",
+    "滿分": "Max score",
+    "作答次數": "Attempt",
+    "交卷方式": "Submission method",
+    "原因": "Reason",
+    "結束時間": "End",
+    "完成指標": "Completion rule",
+
+    # Planner tab
+    "任務排序": "Task schedule",
+    "依已保存的剩餘工時、可用時段、截止時間、學習目標與前置任務產生預計安排；不會修改實際進度。":
+        "Plans from saved remaining work, free time, deadlines, learning goals and prerequisites. It never changes saved progress.",
+    "規劃日期": "Plan date",
+    "本次可用分鐘": "Minutes available now",
+    "產生任務排序": "Generate schedule",
+    "正在產生任務排序…": "Generating the schedule…",
+    "按「產生任務排序」查看今天的預計安排與風險。": "Press “Generate schedule” to see today's planned work and risks.",
+    "待辦、時段、日期或可用分鐘已變更，先前的排序已過期。請按「產生任務排序」重新產生。":
+        "Tasks, free time, date or minutes changed, so the previous schedule is out of date. Press “Generate schedule” again.",
+    "MCP 執行紀錄": "MCP run log",
+    "已登錄可用時間": "Registered free time",
+    "預計投入": "Planned",
+    "本次可排餘額": "Unplanned budget",
+    "目前沒有可安排的任務，請確認可用時段、預估工時與前置任務。":
+        "Nothing can be scheduled now; check free time, estimates and prerequisites.",
+    "未安排的任務": "Not scheduled",
+    "目前已保存的實際進度": "Saved progress",
+    "我的待辦": "My tasks",
+    "初始資料為模擬情境，新增內容會儲存在本機。規劃使用左側設定的情境時間。":
+        "Starting data is simulated; anything you add is saved on this computer. Planning uses the scenario time on the left.",
+    "任務": "Task",
+    "風險": "Risk",
+    "截止時間": "Deadline",
+    "剩餘分鐘": "Remaining (min)",
+    "已做分鐘": "Done (min)",
+    "預估分鐘": "Estimate (min)",
+    "狀態": "Status",
+    "重要性": "Importance",
+    "來源": "Source",
+    "前置任務": "Prerequisites",
+    "未能辨識的前置任務": "Unrecognised prerequisite",
+    "風險比較已保存的剩餘工時與截止前已登錄的可用時段，截止較早的任務會先占用時間；未考慮前置任務，也不是排程。":
+        "Risk compares saved remaining work with registered free time before each deadline, earlier deadlines first; "
+        "it ignores prerequisites and is not a schedule.",
+    "已逾期": "Overdue",
+    "時間不足": "Not enough time",
+    "缺剩餘工時": "Needs estimate",
+    "無截止時間": "No deadline",
+    "時間足夠": "Enough time",
+    "個人": "Personal",
+    "小組": "Group",
+    "待辦": "To do",
+    "進行中": "In progress",
+    "等待中": "Waiting",
+    "已完成": "Done",
+    "低": "Low",
+    "中": "Medium",
+    "高": "High",
+    "新增待辦": "Add task",
+    "設定截止時間": "Has a deadline",
+    "待辦名稱": "Task name",
+    "預估工時（分鐘）": "Estimate (minutes)",
+    "任務來源": "Source",
+    "截止日期": "Due date",
+    "截止時刻": "Due time",
+    "請填寫待辦名稱。": "Enter a task name.",
+    "編輯待辦、進度與狀態": "Edit task, progress and status",
+    "編輯項目": "Task to edit",
+    "已確認剩餘工時": "Remaining work is known",
+    "保留截止時間": "Has a deadline",
+    "任務名稱": "Task name",
+    "原估分鐘": "Original estimate (min)",
+    "已投入分鐘": "Minutes spent",
+    "預估剩餘分鐘": "Minutes remaining",
+    "剩餘工作說明": "What is left",
+    "任務重要性": "Importance",
+    "前置工作": "Prerequisites",
+    "任務截止日期": "Due date",
+    "任務截止時刻": "Due time",
+    "關聯學習目標": "Learning goals",
+    "儲存進度": "Save progress",
+    "任務狀態": "Status",
+    "儲存任務狀態": "Save status",
+    "可用時段": "Free time",
+    "時段按日期登錄，沒有每週重複規則。": "Slots are entered per date; there are no weekly repeats.",
+    "日期": "Date",
+    "開始": "Start",
+    "結束": "End",
+    "分鐘": "Minutes",
+    "尚未登錄可用時段，排程與風險檢查需要可用時段。": "No free time registered yet; scheduling and risk checks need it.",
+    "可用日期": "Date",
+    "開始時刻": "Start time",
+    "結束時刻": "End time",
+    "新增可用時段": "Add free time",
+    "結束時間需晚於開始時間。": "The end time must be after the start time.",
+    "移除時段": "Slot to remove",
+    "移除選取時段": "Remove slot",
+    "{day} {start}–{end}（{minutes} 分鐘）": "{day} {start}–{end} ({minutes} min)",
+    "學習目標": "Learning goals",
+    "目標": "Goal",
+    "優先程度": "Priority",
+    "啟用": "Active",
+    "新增或修改學習目標": "Add or edit a learning goal",
+    "不限課程": "Any course",
+    "新增目標": "New goal",
+    "選擇目標": "Goal",
+    "目標優先程度": "Priority",
+    "關聯課程": "Course",
+    "啟用目標": "Active",
+    "儲存學習目標": "Save goal",
+    "將課程作業加入待辦": "Add course assignments to tasks",
+    "顯示課程作業與公告": "Show assignments and announcements",
+    "目前沒有尚未登錄的課程作業。": "Every course assignment is already in your tasks.",
+    "課程作業": "Assignment",
+    "原始期限：": "Original due date: ",
+    "目前繳交紀錄：": "Submission record: ",
+    "核對公告後的截止日期": "Due date after checking announcements",
+    "核對公告後的截止時刻": "Due time after checking announcements",
+    "個人預估工時（分鐘）": "Your estimate (minutes)",
+    "已核對最新公告的期限與繳交方式": "I checked the latest announcements for the deadline and submission method",
+    "登錄課程待辦": "Add to tasks",
+    "請先核對公告與期限。": "Check the announcements and deadline first.",
+
+    # Plan view (shared by the planner tab; the chat answer stays Chinese)
+    "未提供": "not given",
+    "無": "none",
+    "{minutes} 分鐘": "{minutes} min",
+    "依已登錄時段": "registered free time",
+    "{date} 預計安排": "Planned for {date}",
+    "以下是依已保存待辦產生的計畫。本輪未修改實際進度，也未新增行事曆事件。":
+        "A plan built from your saved tasks. It did not change saved progress or add calendar events.",
+    "已登錄可用時間 {available} 分鐘；本次預算 {budget}；預計投入 {planned} 分鐘；本次可排餘額 {left} 分鐘。":
+        "Registered free time {available} min; budget {budget}; planned {planned} min; unplanned budget {left} min.",
+    "「假設執行後剩餘」是預測，尚未保存為實際進度。投入 0 分鐘只表示未記錄投入，不能據此推論從未開始或沒有完成工作；完成狀態另列於表中。":
+        "“Left after plan” is a prediction, not saved progress. 0 minutes spent only means none was recorded; "
+        "it does not show the task was never started. Completion is the Status column.",
+    "依據：本輪排程工具回傳的時段、任務、工時、狀態、排序原因與可用時間；完整識別碼可在來源與工具紀錄查看。":
+        "Basis: slots, tasks, minutes, status, reasons and free time returned by the scheduling tool; full IDs are in the tool log.",
+    "預計結束晚於截止時間。": "Planned to finish after the deadline.",
+    "截止當天仍有未排完工時，存在逾期風險。": "Work is left unscheduled on the due date; it may be late.",
+    "{task}：{risk}": "{task}: {risk}",
+    "預計時段": "Planned time",
+    "（部分）": " (partial)",
+    "假設執行後剩餘": "Left after plan",
+    "截止": "Deadline",
+    "排序依據": "Why this order",
+    "重要性：{importance}；前置任務：{dependencies}。{reason}": "Importance: {importance}; prerequisites: {dependencies}. {reason}",
+    "{status}；{reason}": "{status}; {reason}",
+    "前置任務尚未完成、缺少紀錄或形成循環。": "Prerequisites are unfinished, missing or circular.",
+    "任務目前等待中。": "The task is waiting.",
+    "缺少預估工時，請補上剩餘分鐘數。": "No estimate; add the remaining minutes.",
+    "剩餘工時為零，請確認是否完成或補上後續工作。": "Zero minutes remain; mark it done or add the remaining work.",
+    "剩餘可用時間不足。": "No free time left in this plan.",
+    "本次日期之後（{start}）至截止前，已登錄可用 {registered} 分鐘；本任務目前需 {needed} 分鐘。":
+        "From {start} until the deadline, {registered} min of free time is registered; this task needs {needed} min.",
+    "若留待之後處理，已登錄時段不足。": "If left for later, the registered time is not enough.",
+    "尚未驗證其他任務共用時段及前置工作，不能保證截止前可完成。":
+        "Shared time with other tasks and prerequisites are not checked, so finishing on time is not guaranteed.",
+    "已保存剩餘工時": "Saved remaining",
+    "未安排原因": "Why not scheduled",
+    "已記錄投入": "Recorded time spent",
+    "已保存剩餘估計": "Saved remaining estimate",
+    "本次沒有可排入的任務。": "No task could be scheduled.",
+    "沒有未安排的待辦。": "Every task was scheduled.",
+    "無已登錄任務": "No tasks",
+    "剩餘 {minutes} 分鐘": "{minutes} min left",
+    "剩餘工時待確認": "remaining work unknown",
+    "已投入 {minutes} 分鐘": "{minutes} min spent",
+    "截止 {time}": "due {time}",
+    "（{details}）": " ({details})",
+    "；": "; ",
+    "（同名第 {number} 筆）": " (same name #{number})",
+    "（另一筆）": " (another)",
+}
+
+# Backend messages are written in Chinese. Translate the known sentences; anything
+# left untranslated is shown in full rather than half-translated.
+MESSAGE_PATTERNS = [(re.compile(pattern), replacement) for pattern, replacement in [
+    (r"模型服務回傳 HTTP (\d+)。", r"The model service returned HTTP \1. "),
+    (r"Cloudflare 回傳 HTTP (\d+)。", r"Cloudflare returned HTTP \1. "),
+    (r"請等待 (\d+) 秒後再試。", r"Wait \1 seconds and try again. "),
+    (r"原因未能判定（(\w+)）；", r"cause undetermined (\1); "),
+    (r"MCP 工具 (\w+) 執行失敗，請檢查輸入與資料。", r"MCP tool \1 failed; check the input and data."),
+]]
+MESSAGE_SENTENCES = {
+    "無法連線 Ollama。": "Cannot connect to Ollama: ",
+    "原因未能判定；": "cause undetermined; ",
+    "請稍候再試。": "Try again shortly. ",
+    "頻率限制由伺服器控制。": "The server controls the rate limit.",
+    "請確認 ZeroTier 已連線，並請負責人檢查閘道與 VPN 防火牆。":
+        "check that ZeroTier is connected and ask the owner to check the gateway and VPN firewall.",
+    "這台電腦的 Python 使用系統代理伺服器連線但失敗；請確認代理／VPN 軟體正在執行，或關閉系統代理後重開介面。":
+        "Python on this computer used the system proxy and failed; make sure the proxy/VPN app is running, "
+        "or turn off the system proxy and restart the app.",
+    "找不到主機（DNS）；請確認網址拼字與目前入口，或改用其他網路／DNS。":
+        "host not found (DNS); check the URL and current entry, or try another network/DNS.",
+    "HTTPS 憑證驗證失敗；防毒軟體或公司網路可能攔截 HTTPS，請關閉 HTTPS 掃描或改用其他網路。":
+        "HTTPS certificate check failed; antivirus or a company network may intercept HTTPS. "
+        "Turn off HTTPS scanning or switch networks.",
+    "HTTPS 連線失敗；請關閉 VPN、代理或防毒 HTTPS 掃描後再試。":
+        "HTTPS connection failed; turn off VPN, proxy or antivirus HTTPS scanning and try again.",
+    "連線被拒絕；本機請確認 ollama serve 正在執行，遠端請確認目前入口。":
+        "connection refused; locally, check that ollama serve is running; remotely, check the current entry.",
+    "連線被中途中斷；通常是 VPN、防毒軟體或防火牆切斷連線，請暫時關閉後重試或改用其他網路。":
+        "connection cut off, usually by a VPN, antivirus or firewall; turn it off temporarily or switch networks.",
+    "網路無法到達；請確認這台電腦已連上網際網路，或關閉 VPN 後再試。":
+        "network unreachable; check that this computer is online, or turn off the VPN.",
+    "防火牆或安全軟體禁止 Python 連線；請允許 Python 存取網路後再試。":
+        "a firewall or security app blocks Python; allow Python network access and try again.",
+    "本機請確認 ollama serve，遠端請確認網路並向負責人取得目前入口。":
+        "locally, check ollama serve; remotely, check the network and ask the owner for the current entry.",
+    "API base URL 需為有效 HTTP(S) 網址，不可包含帳密、金鑰或 query string。":
+        "The API base URL must be a valid HTTP(S) URL without credentials, keys or a query string.",
+    "API key 不可放在 URL 中，請只填入金鑰欄位。": "Never put the API key in the URL; use the key field only.",
+    "API base URL 需包含 /v1。": "The API base URL must include /v1.",
+    "含 API key 的遠端連線必須使用 HTTPS；只有 localhost／loopback 與指定 ZeroTier 閘道可使用 HTTP。":
+        "Remote connections with an API key must use HTTPS; only localhost/loopback and the designated ZeroTier gateway may use HTTP.",
+    "API key 格式無效，請重新貼上金鑰。": "The API key format is invalid; paste the key again.",
+    "服務不接受此請求參數；若已設定思考模式，請改回「模型預設」或確認 Ollama 版本支援 reasoning_effort。":
+        "The service rejected the request parameters; if you set a thinking mode, switch back to Model default "
+        "or check that Ollama supports reasoning_effort.",
+    "請確認 API key（CLI 為 OLLAMA_API_KEY）是否正確。": "Check the API key (OLLAMA_API_KEY for the CLI).",
+    "請確認 API key 的存取權限。": "Check the API key's access rights.",
+    "請確認模型名稱存在、網址包含 /v1，或向負責人取得目前入口。":
+        "Check that the model exists and the URL includes /v1, or ask the owner for the current entry.",
+    "遠端入口或模型服務無法使用，請聯絡負責人。": "The remote entry or model service is unavailable; contact the owner.",
+    "服務忙碌，請等待其他請求結束後再試。": "The service is busy; wait for other requests to finish.",
+    "遠端入口已失效或離線，請向負責人取得目前入口。": "The remote entry has expired or is offline; ask the owner for the current one.",
+    "服務要求重新導向；為保護金鑰不會轉送，請取得正確入口。":
+        "The service asked for a redirect; the key is not forwarded, so get the correct entry.",
+    "請確認服務狀態與目前入口。": "Check the service status and current entry.",
+    "模型回應逾時，請稍後重試或聯絡負責人確認模型執行狀況。":
+        "The model timed out; try again later or ask the owner to check the model. ",
+    "模型回應逾時，請稍後重試。": "The model timed out; try again later. ",
+    "模型服務未回傳有效 JSON，遠端入口可能失效，請確認目前入口。":
+        "The model service did not return valid JSON; the remote entry may have expired.",
+    "模型服務回傳格式錯誤。": "The model service returned an unexpected format.",
+    "模型清單格式錯誤。": "The model list has an unexpected format.",
+    "請填入 ollama list 顯示的完整模型名稱。": "Enter the full model name shown by ollama list.",
+    "模型沒有回傳文字回答。": "The model returned no text.",
+    "模型已耗盡輸出預算，但尚未產生可顯示的回答；請取消或提高自訂上限，並檢查模型上下文容量。":
+        "The model used up its output budget before producing an answer; remove or raise the limit and check the context size.",
+    "無法連線本機 MCP，請確認套件已安裝且資料檔可讀取。":
+        "Cannot connect to the local MCP; check that packages are installed and data files are readable.",
+    "MCP 連線中斷，請重新執行本機工具服務。": "The MCP connection dropped; restart the local tool service.",
+    "MCP 連線已關閉，本次操作未取得結果。": "The MCP connection closed before this operation returned.",
+    "本機 MCP 操作失敗，請確認輸入、資料與套件安裝。": "The local MCP operation failed; check the input, data and packages.",
+    "MCP 沒有提供此工具。": "MCP does not offer this tool.",
+    "無法讀取已記住的連線設定，請清除連線後重新輸入。":
+        "Cannot read the remembered connection; clear the connection and enter it again.",
+    "無法記住連線設定，請重新輸入。": "Cannot remember the connection; enter it again.",
+    "無法記住連線設定，請確認本機使用者資料夾可寫入。":
+        "Cannot remember the connection; check that your user folder is writable.",
+    "無法清除已記住的連線設定，請確認本機使用者資料夾可寫入。":
+        "Cannot clear the remembered connection; check that your user folder is writable.",
+    "無法開啟聊天儲存空間，請確認資料夾可寫入。": "Cannot open chat storage; check that the folder is writable.",
+    "無法讀寫聊天紀錄，請確認儲存空間可用後重試。": "Cannot read or write chats; check storage and try again.",
+    "找不到此聊天室，可能已在另一個分頁刪除。請重新選擇聊天室。":
+        "This chat was not found; it may have been deleted in another tab. Choose a chat again.",
+    "此聊天室已在另一個分頁更新。請重新載入並確認最新對話後再送出。":
+        "This chat was updated in another tab. Reload and check the latest messages before sending.",
+    "聊天室名稱需為 1 至 120 個字。": "Chat names must be 1 to 120 characters.",
+    "資料已被其他操作更新，請重新讀取後再修改。": "The data was changed by another operation; reload before editing.",
+    "前置任務需屬於目前學生，且不能是任務本身。": "Prerequisites must be this student's tasks and not the task itself.",
+    "前置任務不能形成循環。": "Prerequisites cannot form a cycle.",
+    "預估工時需大於零。": "The estimate must be more than zero.",
+    "請填寫待辦名稱。": "Enter a task name.",
+    "結束時間需晚於開始時間。": "The end time must be after the start time.",
+    "時間需包含時區。": "Times need a time zone.",
+}
+CJK = re.compile(r"[　-ヿ一-鿿＀-￯]")
+
+
+def default_language():
+    value = os.getenv("TRONCLASS_UI_LANGUAGE", "en")
+    return value if value in LANGUAGES else "en"
+
+
+def current_language():
+    import streamlit as st
+    value = st.session_state.get("ui_language")
+    return value if value in LANGUAGES else default_language()
+
+
+def tr(text, lang=None, **values):
+    lang = lang or current_language()
+    template = EN.get(text, text) if lang == "en" else text
+    return template.format(**values) if values else template
+
+
+def tr_message(text, lang=None):
+    """Translate a backend message when every part is known; otherwise keep it whole."""
+    lang = lang or current_language()
+    if lang != "en" or not text or not CJK.search(text):
+        return text
+    if text in EN:
+        return EN[text]
+    translated = text
+    for pattern, replacement in MESSAGE_PATTERNS:
+        translated = pattern.sub(replacement, translated)
+    for source in sorted(MESSAGE_SENTENCES, key=len, reverse=True):
+        translated = translated.replace(source, MESSAGE_SENTENCES[source])
+    if CJK.search(translated):
+        return f"{text} (message in Chinese)"
+    return translated.strip()
+
+
+def duration(minutes, lang=None):
+    lang = lang or current_language()
+    hours, rest = divmod(int(minutes), 60)
+    if lang == "en":
+        return f"{hours} h {rest} min" if hours else f"{rest} min"
+    return f"{hours} 小時 {rest} 分" if hours else f"{rest} 分鐘"
