@@ -1,6 +1,6 @@
 """Personal task and availability forms backed by MCP tools."""
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 import streamlit as st
 
@@ -13,9 +13,11 @@ from tronclass.plan_response import plan_view
 from tronclass.planning import IMPORTANCE, STATUSES, moment
 from tronclass.task_presentation import task_labels
 from tronclass.workload import task_risks
+from tronclass.workload_view import workload_view
 
 SOURCES = {"personal": "個人", "group": "小組", "course": "課程"}
-RISKS = {"overdue": "已逾期", "at_risk": "時間不足", "needs_estimate": "缺剩餘工時", "no_deadline": "無截止時間", "ok": "時間足夠"}
+RISKS = {"overdue": "已逾期", "at_risk": "時間不足", "needs_estimate": "缺剩餘工時", "no_deadline": "無截止時間",
+         "blocked": "前置受阻", "waiting": "等待中", "ok": "時間足夠"}
 
 
 def when(value):
@@ -39,18 +41,25 @@ def render_plan(plan, lang=None, names=None):
     columns[0].metric(tr("已登錄可用時間", lang), duration(plan["available_minutes"], lang))
     columns[1].metric(tr("預計投入", lang), duration(plan["total_minutes"], lang))
     columns[2].metric(tr("本次可排餘額", lang), duration(plan["remaining_minutes"], lang))
+    if view["warnings"]:
+        st.markdown(f"**{view['warnings_title']}**")
     for warning in view["warnings"]:
         st.warning(warning)
     if view["scheduled"]:
         st.dataframe(view["scheduled"], hide_index=True, width="stretch")
     else:
-        st.info(tr("目前沒有可安排的任務，請確認可用時段、預估工時與前置任務。", lang))
+        st.info(view["empty_scheduled"])
+    st.markdown(f"**{view['unscheduled_title']}**")
     if view["unscheduled"]:
-        st.markdown(f"**{tr('未安排的任務', lang)}**")
         st.dataframe(view["unscheduled"], hide_index=True, width="stretch")
-    st.markdown(f"**{tr('目前已保存的實際進度', lang)}**")
+    else:
+        st.info(view["empty_unscheduled"])
+    st.markdown(f"**{view['progress_title']}**")
     st.dataframe(view["progress"], hide_index=True, width="stretch")
+    st.markdown(f"**{view['legend_title']}**")
+    st.dataframe(view["legend"], hide_index=True, width="stretch")
     st.caption(view["footnote"])
+    st.caption(view["basis"])
 
 
 def render_schedule(settings, state, reference, labels, lang, mcp_host):
@@ -80,6 +89,33 @@ def render_schedule(settings, state, reference, labels, lang, mcp_host):
             st.json(saved["mcp"], expanded=False)
 
 
+def render_workload_analysis(settings, reference, labels, lang, mcp_host):
+    """Same MCP tool and view as the chat answer, laid out as metrics and tables."""
+    st.subheader(tr("工作負擔分析", lang))
+    until = st.date_input(tr("分析至（含當天）", lang), value=reference.date() + timedelta(days=7),
+                          min_value=reference.date(), key="workload_until")
+    try:
+        analysis, _ = call_mcp(settings, "workload_overview", {"date": until.isoformat()}, host=mcp_host)
+    except ModelError as exc:
+        st.error(tr_message(str(exc)))
+        return
+    view = workload_view(analysis, lang=lang, names=labels)
+    st.caption(view["notice"])
+    columns = st.columns(4)
+    columns[0].metric(tr("範圍內剩餘工時", lang), duration(analysis["remaining_minutes"], lang))
+    columns[1].metric(tr("連同前置任務共需", lang), duration(analysis["required_minutes"], lang))
+    columns[2].metric(tr("範圍內可用時間", lang), duration(analysis["available_minutes"], lang))
+    columns[3].metric(tr("時間缺口", lang), duration(analysis["gap_minutes"], lang))
+    (st.warning if analysis["first_shortfall"] else st.success)(view["shortfall"])
+    if view["rows"]:
+        st.dataframe([row["display"] for row in view["rows"]], hide_index=True, width="stretch")
+    else:
+        st.info(tr("範圍內沒有未完成的待辦。", lang))
+    for label, value in view["lists"]:
+        st.markdown(f"**{label}**：{value}" if lang != "en" else f"**{label}**: {value}")
+    st.caption(view["footnote"])
+
+
 def render_tasks(state, reference, labels, lang):
     st.subheader(tr("我的待辦", lang))
     st.caption(tr("初始資料為模擬情境，新增內容會儲存在本機。規劃使用左側設定的情境時間。", lang))
@@ -98,7 +134,7 @@ def render_tasks(state, reference, labels, lang):
         tr("來源", lang): tr(SOURCES[task["source"]], lang),
         tr("前置任務", lang): tr("、", lang).join(labels.get(key, tr("未能辨識的前置任務", lang)) for key in task["dependencies"]),
     } for task in ordered], hide_index=True, width="stretch")
-    st.caption(tr("風險比較已保存的剩餘工時與截止前已登錄的可用時段，截止較早的任務會先占用時間；未考慮前置任務，也不是排程。", lang))
+    st.caption(tr("風險比較已保存的剩餘工時（含未完成的前置任務）與截止前已登錄的可用時段，截止較早的任務會先占用時間；這是容量檢查，不是排程。", lang))
 
 
 def render_add_task(settings, reference, labels, lang, mcp_host):
@@ -282,11 +318,44 @@ def render_course_import(settings, reference, lang, mcp_host):
                 st.error(tr_message(str(exc)))
 
 
+LOG_FILTERS = {"all": "全部", "succeeded": "成功", "failed": "失敗", "not_run": "未執行（已拒絕）"}
+LOG_CHANNELS = {"chat": "聊天", "form": "表單"}
+LOG_DECISIONS = {"allowed": "允許", "denied": "拒絕"}
+
+
+def render_operation_log(settings, labels, lang, mcp_host):
+    """Who changed what, from chat or the forms; field names only, never their contents."""
+    st.subheader(tr("操作紀錄", lang))
+    st.caption(tr("聊天與表單的每次寫入，以及寫入檢查拒絕的操作。只記錄欄位名稱，不記錄內容。", lang))
+    outcome = st.selectbox(tr("結果篩選", lang), list(LOG_FILTERS), format_func=lambda key: tr(LOG_FILTERS[key], lang),
+                           key="operation_log_outcome")
+    try:
+        log, _ = call_mcp(settings, "operation_log", {"outcome": None if outcome == "all" else outcome}, host=mcp_host)
+    except ModelError as exc:
+        st.error(tr_message(str(exc)))
+        return
+    if not log["records"]:
+        st.info(tr("沒有符合的操作紀錄。", lang))
+        return
+    st.dataframe([{
+        tr("時間（UTC）", lang): row["created_at"].replace("T", " ").replace("+00:00", ""),
+        tr("來源", lang): tr(LOG_CHANNELS.get(row["channel"], row["channel"]), lang),
+        tr("工具", lang): row["tool"],
+        tr("對象", lang): tr("、", lang).join(labels.get(key, key) for key in row["targets"]) or "—",
+        tr("變更欄位", lang): ", ".join(row["fields"]) or "—",
+        tr("決策", lang): tr(LOG_DECISIONS.get(row["decision"], row["decision"]), lang),
+        tr("結果", lang): tr(LOG_FILTERS.get(row["outcome"], row["outcome"]), lang),
+        tr("錯誤", lang): row["error"] or "—",
+    } for row in log["records"]], hide_index=True, width="stretch")
+
+
 def render_planner(settings, state, *, mcp_host=None):
     lang = current_language()
     reference = datetime.fromisoformat(settings.reference_time)
     labels = task_labels(state["tasks"], lang=lang)
     render_schedule(settings, state, reference, labels, lang, mcp_host)
+    st.divider()
+    render_workload_analysis(settings, reference, labels, lang, mcp_host)
     st.divider()
     render_tasks(state, reference, labels, lang)
     render_add_task(settings, reference, labels, lang, mcp_host)
@@ -297,3 +366,5 @@ def render_planner(settings, state, *, mcp_host=None):
     render_availability(settings, state, reference, lang, mcp_host)
     st.divider()
     render_goals(settings, state, lang, mcp_host)
+    st.divider()
+    render_operation_log(settings, labels, lang, mcp_host)

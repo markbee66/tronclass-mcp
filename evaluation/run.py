@@ -3,10 +3,13 @@
 import argparse
 import csv
 import json
+import re
 import time
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import Request, build_opener
 from uuid import uuid4
 
 from tronclass.config import ROOT, Settings
@@ -16,9 +19,72 @@ from tronclass.database import CourseRepository, DataError, serialize_snapshot
 from tronclass.factory import create_backend
 from tronclass.fingerprints import sha256
 from tronclass.export_privacy import connection_label, export_settings
-from tronclass.llm import ModelError
+from tronclass.llm import ModelError, NoRedirect
 from tronclass.mcp_bridge import call_mcp
 from tronclass.system1 import is_pure_greeting
+
+CSV_FIELDS = ["run_id", "case_id", "repetition", "timestamp", "question", "expected", "category", "provider",
+              "answer", "status", "error", "elapsed_seconds", "model", "requested_model", "temperature",
+              "seed", "max_tokens", "connection", "reference_time", "context_sha256", "prompt_sha256",
+              "finish_reason", "route", "model_called", "thinking", "preparation_seconds",
+              "model_request_seconds", "context_tools_seconds", "query_tools_seconds", "write_seconds",
+              "prompt_tokens", "completion_tokens", "reasoning_characters",
+              # Run conditions, the same on every row, so a graded CSV is self-describing.
+              "run_context_sha256", "run_prompt_sha256", "cases_sha256", "model_digest",
+              "planner_changed", "human_correct", "review_notes"]
+# What the dry-run prints and --expect-*-sha checks; computed before any model call.
+EXPECTABLE = {"prompt": "prompt_sha256", "context": "context_sha256"}
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def sha_prefix(value):
+    """A full SHA-256 or at least its first 8 hex digits, as copied from a dry-run."""
+    if not re.fullmatch(r"[0-9a-fA-F]{8,64}", value):
+        raise argparse.ArgumentTypeError("需為 dry-run 輸出的 SHA-256（至少前 8 碼十六進位）。")
+    return value.lower()
+
+
+def check_expected(hashes, expected):
+    for name, key in EXPECTABLE.items():
+        want = expected.get(name)
+        if want and not hashes[key].startswith(want):
+            raise ValueError(f"{key} 與預期不符：預期 {want}，實際 {hashes[key]}。題組資料或提示已變更"
+                             "（或規劃資料庫不是全新的），結果不能與先前直接比較；確認原因後再更新預期值。")
+
+
+def cases_fingerprint(cases):
+    """Content, not file bytes: indentation, BOM and line endings do not change it."""
+    return sha256(serialize_snapshot(cases))
+
+
+def local_model_digest(settings, timeout=5.0):
+    """The installed model's digest from a loopback Ollama's /api/tags; None when remote or unknown.
+
+    Remote connections are never asked: the gateway exposes only /v1, and its
+    model is fixed by the developer, so its digest is recorded on that machine.
+    """
+    if settings.provider != "ollama" or urlparse(settings.base_url).hostname not in LOOPBACK:
+        return None
+    root = settings.base_url.rstrip("/").removesuffix("/v1")
+    names = {settings.model} if ":" in settings.model else {settings.model, settings.model + ":latest"}
+    try:
+        with build_opener(NoRedirect()).open(Request(root + "/api/tags"), timeout=timeout) as response:
+            models = json.load(response).get("models") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    for model in models:
+        if isinstance(model, dict) and (model.get("name") in names or model.get("model") in names):
+            return model.get("digest") if isinstance(model.get("digest"), str) else None
+    return None
+
+
+def planner_fingerprint(settings):
+    """The saved planner state, to show whether an answer changed it; None when it cannot be read."""
+    try:
+        state, _ = call_mcp(settings, "planning_state")
+    except (ModelError, DataError, OSError, ValueError):
+        return None
+    return sha256(serialize_snapshot(state))
 
 
 def load_cases(path: Path):
@@ -40,7 +106,37 @@ def load_cases(path: Path):
             or not isinstance(m.get("content"), str) for m in history
         ):
             raise ValueError(f"{case['id']} 的 history 需為 user/assistant 文字訊息陣列。")
+        answers = sum(message["role"] == "assistant" for message in history)
+        specs = case.get("saved_plans", [])
+        if not isinstance(specs, list) or not all(valid_plan_spec(spec, answers) for spec in specs):
+            raise ValueError(f"{case['id']} 的 saved_plans 需列出 answer_number（history 中第幾則回答）、"
+                             "YYYY-MM-DD 的 date，以及可省略的正整數 time_budget_minutes。")
     return cases
+
+
+def valid_plan_spec(spec, answers):
+    if not isinstance(spec, dict) or not {"answer_number", "date"} <= spec.keys() <= {
+            "answer_number", "date", "time_budget_minutes"}:
+        return False
+    number, budget = spec["answer_number"], spec.get("time_budget_minutes")
+    try:
+        date.fromisoformat(spec["date"])
+    except (TypeError, ValueError):
+        return False
+    return (type(number) is int and 1 <= number <= answers and len(spec["date"]) == 10
+            and (budget is None or (type(budget) is int and budget > 0)))
+
+
+def materialize_saved_plans(settings, specs):
+    """A case's earlier schedules, built from the local data the same way the chat saved them."""
+    plans = []
+    for spec in sorted(specs, key=lambda spec: spec["answer_number"]):
+        call = {"tool": "task_plan", "course_id": None, "date": spec["date"],
+                "time_budget_minutes": spec.get("time_budget_minutes")}
+        data, _ = call_mcp(settings, "task_plan", {key: value for key, value in call.items() if key != "tool"})
+        plans.append({"ref": len(plans) + 1, "answer_number": spec["answer_number"], "saved_at": None,
+                      "plan": {**call, **data}})
+    return plans
 
 
 def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints=None):
@@ -54,27 +150,27 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
     csv_path = output.with_suffix(".csv")
     if output.exists() or csv_path.exists():
         raise FileExistsError(f"輸出已存在，請指定新的檔名：{output} / {csv_path}")
-    fields = ["run_id", "case_id", "repetition", "timestamp", "question", "expected", "category", "provider",
-              "answer", "status", "error", "elapsed_seconds", "model", "requested_model", "temperature",
-              "seed", "max_tokens", "connection", "reference_time", "context_sha256", "prompt_sha256",
-              "finish_reason", "route", "model_called", "thinking", "preparation_seconds",
-              "model_request_seconds", "prompt_tokens", "completion_tokens", "reasoning_characters",
-              "human_correct", "review_notes"]
+    fields = CSV_FIELDS
+    fingerprints = input_fingerprints or {}
     failures = 0
     # Exclusive creation protects existing evidence from accidental overwrite.
     with output.open("x", encoding="utf-8") as log, csv_path.open("x", encoding="utf-8-sig", newline="") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=fields)
         writer.writeheader()
         for case in cases:
+            plans = materialize_saved_plans(settings, case.get("saved_plans", []))
+            planner_before = planner_fingerprint(settings)
             for repetition in range(1, repeat + 1):
                 request = AnswerRequest(case["question"], settings.student_id, settings.reference_time,
-                                        history=case.get("history", []))
+                                        history=case.get("history", []), saved_plans=plans)
+                stored_request = {**asdict(request), "saved_plans": [
+                    {"ref": saved["ref"], "answer_number": saved["answer_number"]} for saved in plans]}
                 record = {
                     "run_id": run_id, "case_id": case["id"], "repetition": repetition,
-                    "timestamp": datetime.now(timezone.utc).isoformat(), "case": case, "request": asdict(request),
+                    "timestamp": datetime.now(timezone.utc).isoformat(), "case": case, "request": stored_request,
                     "settings": export_settings(settings),
                     "human_correct": None, "review_notes": "", "status": "ok", "error": "", "result": None,
-                    "initial_input_fingerprints": input_fingerprints or {},
+                    "initial_input_fingerprints": fingerprints,
                 }
                 started = time.perf_counter()
                 try:
@@ -84,6 +180,11 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
                     record["error"] = str(exc)
                     failures += 1
                 record["elapsed_seconds"] = round(time.perf_counter() - started, 3)
+                # Measured outside the answer's timing; shows a write even when the answer denies one.
+                planner_after = planner_fingerprint(settings)
+                record["planner_sha256_before"], record["planner_sha256_after"] = planner_before, planner_after
+                changed = None if None in (planner_before, planner_after) else planner_before != planner_after
+                planner_before = planner_after
                 log.write(json.dumps(record, ensure_ascii=False) + "\n")
                 log.flush()
                 result = record["result"] or {}
@@ -107,9 +208,18 @@ def run_cases(backend, settings, cases, repeat, output: Path, input_fingerprints
                     "thinking": settings.thinking,
                     "preparation_seconds": timing.get("preparation_seconds"),
                     "model_request_seconds": timing.get("model_request_seconds"),
+                    # Parts of the preparation time; blank for System 1 or a role that did not run.
+                    "context_tools_seconds": timing.get("context_tools_seconds"),
+                    "query_tools_seconds": timing.get("query_tools_seconds"),
+                    "write_seconds": timing.get("write_seconds"),
                     "prompt_tokens": usage.get("prompt_tokens"),
                     "completion_tokens": usage.get("completion_tokens"),
                     "reasoning_characters": metadata.get("reasoning_characters"),
+                    "run_context_sha256": fingerprints.get("context_sha256"),
+                    "run_prompt_sha256": fingerprints.get("prompt_sha256"),
+                    "cases_sha256": fingerprints.get("cases_sha256"),
+                    "model_digest": fingerprints.get("model_digest"),
+                    "planner_changed": changed,
                 }
                 writer.writerow(flat)
                 csv_file.flush()
@@ -123,6 +233,9 @@ def main(argv=None):
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Validate cases/data/prompt without calling a model")
+    for name, key in EXPECTABLE.items():
+        parser.add_argument(f"--expect-{name}-sha", type=sha_prefix, metavar="SHA256",
+                            help=f"Stop before any model call unless {key} starts with this value")
     args = parser.parse_args(argv)
     if args.repeat < 1:
         parser.error("--repeat 必須大於零。")
@@ -136,7 +249,9 @@ def main(argv=None):
             "context_sha256": sha256(serialize_snapshot({
                 "courses": CourseRepository(settings.db_path).snapshot(settings.student_id), "planner": planner})),
             "prompt_sha256": prompt_fingerprint(settings),
+            "cases_sha256": cases_fingerprint(cases),
         }
+        check_expected(hashes, {name: getattr(args, f"expect_{name}_sha") for name in EXPECTABLE})
         if args.dry_run:
             print(json.dumps({"cases": len(cases), "repeat": args.repeat,
                               "calls": len(cases) * args.repeat,
@@ -149,6 +264,7 @@ def main(argv=None):
         if not settings.model:
             raise ValueError("請先設定 OLLAMA_MODEL 或 CLOUDFLARE_MODEL，指定所選服務的模型名稱。")
         output = args.output or ROOT / "results" / f"assistant_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}_{uuid4().hex[:8]}.jsonl"
+        hashes["model_digest"] = local_model_digest(settings)
         failures = run_cases(create_backend(settings), settings, cases, args.repeat, output, hashes)
         print(f"Saved: {output}\nSaved: {output.with_suffix('.csv')}\nExecution errors: {failures}")
         return 1 if failures else 0

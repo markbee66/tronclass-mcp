@@ -89,9 +89,48 @@ EN = {
     "已逾期：{tasks}": "Overdue: {tasks}",
     "、": ", ",
     "截止前時間不足：{tasks}": "Not enough time before the deadline: {tasks}",
-    "情境時間 {time}。比較已保存的剩餘工時與已登錄的可用時段；未考慮前置任務，也不是排程。":
-        "Scenario time {time}. Compares saved remaining work with registered free time; "
-        "ignores prerequisites and is not a schedule.",
+    "情境時間 {time}。比較已保存的剩餘工時（含未完成的前置任務）與已登錄的可用時段；這是容量檢查，不是排程。":
+        "Scenario time {time}. Compares saved remaining work (including unfinished prerequisites) with registered "
+        "free time; this is a capacity check, not a schedule.",
+    "時間缺口": "Time gap",
+    "{days} 天內截止（含已逾期）的工作連同前置任務，超過同期已登錄時間的分鐘；缺工時的任務未計入。":
+        "Minutes by which work due within {days} days (including overdue work and prerequisites) exceeds the "
+        "registered free time; tasks without an estimate are not counted.",
+
+    # Workload analysis
+    "工作負擔分析": "Workload analysis",
+    "分析至（含當天）": "Analyze until (inclusive)",
+    "範圍內剩餘工時": "Remaining in range",
+    "連同前置任務共需": "Needed incl. prerequisites",
+    "範圍內可用時間": "Free time in range",
+    "工作負擔分析（至 {until}）": "Workload until {until}",
+    "依已保存的待辦與已登錄時段做截止前容量檢查，不是排程；本輪未修改任何資料。":
+        "A capacity check of saved tasks against registered free time before each deadline, not a schedule; "
+        "nothing was changed.",
+    "範圍內剩餘工時 {remaining} 分鐘，連同前置任務共需 {required} 分鐘；已登錄可用 {available} 分鐘；時間缺口 {gap} 分鐘。":
+        "Remaining work in range: {remaining} min; {required} min including prerequisites. "
+        "Registered free time: {available} min. Time gap {gap} min.",
+    "最早在 {deadline} 前出現缺口：需 {required} 分鐘，已登錄 {available} 分鐘，缺 {shortfall} 分鐘。":
+        "The first shortfall is before {deadline}: {required} min needed, {available} min registered, "
+        "{shortfall} min short.",
+    "各截止時間前的已登錄時間足以涵蓋需完成的已知工時。":
+        "Registered time before each deadline covers the known work due by then.",
+    "缺剩餘工時（未計入）": "No remaining estimate (not counted)",
+    "無截止時間（不計入缺口）": "No deadline (not counted in the gap)",
+    "範圍之後才截止": "Due after this range",
+    "時間足夠只代表已登錄時間的總量不短缺，不代表已安排時段或保證完成；實際先後請用任務排序。":
+        "Enough time only means registered time is not short in total; it is not a schedule or a guarantee. "
+        "Use the schedule for the order of work.",
+    "已超過截止時間。": "The deadline has passed.",
+    "截止前沒有已登錄的可用時段。": "No free time is registered before the deadline.",
+    "截止前已登錄時間不足。": "Not enough registered time before the deadline.",
+    "受阻於：{tasks}。": "Blocked by: {tasks}.",
+    "缺 {minutes} 分鐘。": "{minutes} min short.",
+    "截止前已登錄時間足夠。": "Enough registered time before the deadline.",
+    "截止前已登錄": "Registered before deadline",
+    "無法如期完成或安排的原因": "Why it may not finish or be scheduled",
+    "範圍內沒有未完成的待辦。": "No open tasks in this range.",
+    "前置受阻": "Blocked by prerequisite",
 
     # Tabs and chat
     "課業問答": "Ask",
@@ -119,8 +158,17 @@ EN = {
     "重新送出上一題": "Resend the last question",
     "此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。":
         "This chat was updated in another tab. Reload and check the latest messages before sending.",
-    "正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。":
-        "Reading course data and waiting for the model… usually 10–20 s; complex questions can take over a minute.",
+    "處理中…": "Working…",
+    "讀取課程與待辦資料": "Reading course and task data",
+    "模型規劃查詢": "Model planning the queries",
+    "核對並保存修改": "Checking and saving changes",
+    "執行查詢工具": "Running query tools",
+    "模型撰寫回答": "Model writing the answer",
+    "{stage}…（已 {seconds} 秒）": "{stage}… ({seconds} s so far)",
+    "✓ {stage}（累計 {seconds} 秒）": "✓ {stage} ({seconds} s in total)",
+    "{stage}失敗（{seconds} 秒）": "{stage} failed ({seconds} s)",
+    "完成（{seconds} 秒）": "Done ({seconds} s)",
+    "未完成": "Not finished",
     "未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {seconds:.2f} 秒":
         "No model call · greeting fast reply, no course data read · total {seconds:.2f} s",
     "總計 {seconds:.2f} 秒": "total {seconds:.2f} s",
@@ -140,6 +188,31 @@ EN = {
     "參數": "Arguments",
     "本輪保存結果": "Saved in this turn",
     "完整紀錄": "Full record",
+    "協作紀錄": "Collaboration log",
+    "操作紀錄": "Operation log",
+    "聊天與表單的每次寫入，以及寫入檢查拒絕的操作。只記錄欄位名稱，不記錄內容。":
+        "Every write from chat or the forms, and operations the write check refused. Only field names are kept, never their contents.",
+    "結果篩選": "Filter by outcome",
+    "全部": "All",
+    "成功": "Succeeded",
+    "失敗": "Failed",
+    "未執行（已拒絕）": "Not run (refused)",
+    "聊天": "Chat",
+    "表單": "Form",
+    "允許": "Allowed",
+    "拒絕": "Refused",
+    "沒有符合的操作紀錄。": "No matching operations.",
+    "時間（UTC）": "Time (UTC)",
+    "對象": "Targets",
+    "變更欄位": "Changed fields",
+    "錯誤": "Error",
+    "依固定順序執行的角色；只有 planner 與 answerer 是模型請求。拒絕的呼叫不會送到工具服務。":
+        "Roles run in a fixed order; only planner and answerer are model requests. Denied calls never reach the tool service.",
+    "動作": "Action",
+    "決策": "Decision",
+    "結果": "Outcome",
+    "耗時（秒）": "Time (s)",
+    "摘要": "Summary",
 
     # Chat rooms and task choice
     "聊天室": "Chats",
@@ -262,10 +335,37 @@ EN = {
     "已登錄可用時間": "Registered free time",
     "預計投入": "Planned",
     "本次可排餘額": "Unplanned budget",
-    "目前沒有可安排的任務，請確認可用時段、預估工時與前置任務。":
-        "Nothing can be scheduled now; check free time, estimates and prerequisites.",
     "未安排的任務": "Not scheduled",
+    "已逾期。": "Overdue.",
+    "截止前已登錄時間不足，缺 {minutes} 分鐘（含較早截止與前置的工作）。":
+        "Not enough registered time before the deadline: {minutes} min short (counting earlier deadlines and prerequisites).",
+    "欄位": "Columns",
+    "性質": "Kind",
+    "說明": "Meaning",
+    "欄位說明": "What the columns mean",
+    "風險提醒": "Risks",
+    "預計時段、預計投入、假設執行後剩餘": "Planned time, Planned, Left after plan",
+    "預測": "Prediction",
+    "本次排程的安排，尚未保存為實際進度。": "This plan's allocation; not saved as actual progress.",
+    "已記錄投入、已保存剩餘估計、已保存剩餘工時、狀態、剩餘工作說明、截止":
+        "Recorded time spent, Saved remaining estimate, Saved remaining, Status, What is left, Deadline",
+    "已保存資料": "Saved data",
+    "排程時待辦保存的值；排程不會修改。": "Values saved on the task when the plan was made; planning never changes them.",
+    "分析": "Analysis",
+    "預計結束是否晚於截止，以及截止前已登錄時間是否足夠；後者與工作負擔分析同一規則，含較早截止與前置的工作。":
+        "Whether planned work ends after the deadline, and whether registered time before the deadline is enough "
+        "(same rules as the workload analysis, counting earlier deadlines and prerequisites).",
+    "排序依據、未安排原因": "Why this order, Why not scheduled",
+    "排程規則": "Scheduling rules",
+    "排程工具依截止時間、前置任務、重要性與學習目標給出的理由。":
+        "Reasons from the scheduling tool, based on deadlines, prerequisites, importance and learning goals.",
     "目前已保存的實際進度": "Saved progress",
+    "當時保存的實際進度": "Progress saved at that time",
+    "引用第 {number} 則回答的原排程，未重新排程、未修改資料。表中工時與進度是當時保存的值，之後可能已更新。":
+        "This is the original plan from answer {number}; nothing was re-planned or changed. Minutes and progress are "
+        "the values saved then and may have changed since.",
+    "依據：第 {number} 則回答保存的排程工具紀錄；完整內容可在該則回答的來源與工具紀錄查看。":
+        "Basis: the scheduling tool record saved with answer {number}; see that answer's tool log for the full record.",
     "我的待辦": "My tasks",
     "初始資料為模擬情境，新增內容會儲存在本機。規劃使用左側設定的情境時間。":
         "Starting data is simulated; anything you add is saved on this computer. Planning uses the scenario time on the left.",
@@ -280,9 +380,9 @@ EN = {
     "來源": "Source",
     "前置任務": "Prerequisites",
     "未能辨識的前置任務": "Unrecognised prerequisite",
-    "風險比較已保存的剩餘工時與截止前已登錄的可用時段，截止較早的任務會先占用時間；未考慮前置任務，也不是排程。":
-        "Risk compares saved remaining work with registered free time before each deadline, earlier deadlines first; "
-        "it ignores prerequisites and is not a schedule.",
+    "風險比較已保存的剩餘工時（含未完成的前置任務）與截止前已登錄的可用時段，截止較早的任務會先占用時間；這是容量檢查，不是排程。":
+        "Risk compares saved remaining work (including unfinished prerequisites) with registered free time before "
+        "each deadline, earlier deadlines first; it is a capacity check, not a schedule.",
     "已逾期": "Overdue",
     "時間不足": "Not enough time",
     "缺剩餘工時": "Needs estimate",

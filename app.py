@@ -16,6 +16,7 @@ from tronclass.export_privacy import redact_connection
 from tronclass.llm import CloudflareClaudeClient, ModelError, create_model_client, validate_ollama_connection
 from tronclass.mcp_bridge import call_mcp, session_mcp_host
 from tronclass.planner_ui import render_planner
+from tronclass.plan_recall import saved_plans
 from tronclass.task_presentation import task_labels
 from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
@@ -130,7 +131,7 @@ def render_workload(state, reference_time):
         return
     labels = task_labels(state["tasks"], lang=lang)
     risky = len(summary["overdue"]) + len(summary["at_risk"])
-    columns = st.columns(4)
+    columns = st.columns(5)
     columns[0].metric(tr("剩餘工時"), duration(summary["remaining_minutes"], lang),
                       help=tr("{count} 項未完成；{unknown} 項缺剩餘工時，未計入。", count=summary["open_tasks"],
                               unknown=summary["unestimated_tasks"]))
@@ -138,11 +139,14 @@ def render_workload(state, reference_time):
                       help=tr("已登錄的可用時段，重疊時段只計一次。"))
     columns[2].metric(tr("{days} 天內截止的工時", days=summary["horizon_days"]), duration(summary["due_soon_minutes"], lang))
     columns[3].metric(tr("高風險任務"), risky, help=tr("已逾期，或截止前已登錄時段不足以完成截止較早的工作。"))
+    columns[4].metric(tr("時間缺口"), duration(summary["gap_minutes"], lang),
+                      help=tr("{days} 天內截止（含已逾期）的工作連同前置任務，超過同期已登錄時間的分鐘；缺工時的任務未計入。",
+                              days=summary["horizon_days"]))
     if summary["overdue"]:
         st.error(tr("已逾期：{tasks}", tasks=tr("、").join(labels[key] for key in summary["overdue"])))
     if summary["at_risk"]:
         st.warning(tr("截止前時間不足：{tasks}", tasks=tr("、").join(labels[key] for key in summary["at_risk"])))
-    st.caption(tr("情境時間 {time}。比較已保存的剩餘工時與已登錄的可用時段；未考慮前置任務，也不是排程。",
+    st.caption(tr("情境時間 {time}。比較已保存的剩餘工時（含未完成的前置任務）與已登錄的可用時段；這是容量檢查，不是排程。",
                   time=reference_time.replace("T", " ")))
 
 
@@ -150,7 +154,7 @@ def render_record(result, number):
     """Every answer keeps its own summary and evidence; raw JSON stays available but folded."""
     st.caption(run_summary(result))
     meta = result["metadata"]
-    if not (result["sources"] or result["tool_calls"] or meta.get("updates")):
+    if not (result["sources"] or result["tool_calls"] or meta.get("updates") or meta.get("collaboration")):
         return
     with st.expander(tr("來源與工具紀錄（第 {number} 則回答）", number=number)):
         if result["sources"]:
@@ -166,10 +170,52 @@ def render_record(result, number):
         if meta.get("updates"):
             st.markdown(f"**{tr('本輪保存結果')}**")
             st.json(meta["updates"], expanded=False)
+        if meta.get("collaboration"):
+            st.markdown(f"**{tr('協作紀錄')}**")
+            st.caption(tr("依固定順序執行的角色；只有 planner 與 answerer 是模型請求。拒絕的呼叫不會送到工具服務。"))
+            st.dataframe([{tr("角色"): step["role"], tr("動作"): step["action"], tr("工具"): step["tool"] or "—",
+                           tr("決策"): step["decision"], tr("結果"): step["outcome"],
+                           tr("耗時（秒）"): step["seconds"],
+                           tr("摘要"): json.dumps(step["summary"], ensure_ascii=False)}
+                          for step in meta["collaboration"]], hide_index=True, width="stretch")
         st.markdown(f"**{tr('完整紀錄')}**")
         st.json({"sources": result["sources"], "tool_calls": result["tool_calls"], "mcp": meta.get("mcp"),
                  "updates": meta.get("updates", []), "tool_results": meta.get("tool_results", []),
-                 "stages": meta.get("stages", [])}, expanded=False)
+                 "stages": meta.get("stages", []), "collaboration": meta.get("collaboration", [])}, expanded=False)
+
+
+STAGES = {"context": "讀取課程與待辦資料", "planning": "模型規劃查詢", "saving": "核對並保存修改",
+          "tools": "執行查詢工具", "answering": "模型撰寫回答"}
+
+
+class ProgressDisplay:
+    """Shows the stage actually running and the time so far; a failure names its stage and reason."""
+
+    def __init__(self, status):
+        self.status, self.elapsed, self.failed = status, 0.0, False
+
+    def __call__(self, event):
+        stage, self.elapsed = tr(STAGES[event["stage"]]), event["elapsed"]
+        seconds = f"{event['elapsed']:.1f}"
+        if event["state"] == "start":
+            detail = tr("、").join(event.get("tools") or event.get("actions") or [])
+            self.status.update(label=tr("{stage}…（已 {seconds} 秒）", stage=stage, seconds=seconds)
+                               + (f"：{detail}" if detail else ""))
+        elif event["state"] == "done":
+            self.status.write(tr("✓ {stage}（累計 {seconds} 秒）", stage=stage, seconds=seconds))
+        else:
+            self.failed = True
+            self.status.update(label=tr("{stage}失敗（{seconds} 秒）", stage=stage, seconds=seconds),
+                               state="error", expanded=True)
+            self.status.write(tr_message(event["error"]))
+
+    def finish(self):
+        self.status.update(label=tr("完成（{seconds} 秒）", seconds=f"{self.elapsed:.1f}"), state="complete",
+                           expanded=False)
+
+    def abort(self, error):
+        if not self.failed:  # failed before any stage started, e.g. while creating the model client
+            self.status.update(label=tr("未完成"), state="error", expanded=True)
 
 
 def scroll_chat_to_bottom(revision, *, waiting=False):
@@ -524,22 +570,30 @@ def main():
             if operations.get(room['id'], {}).get('key') != operation_key:
                 operations[room['id']] = {'key': operation_key, 'id': uuid4().hex}
             request = AnswerRequest(question, settings.student_id, settings.reference_time,
-                                    history=latest_room["messages"], focus=latest_room["focus"], operation_id=operations[room["id"]]["id"])
+                                    history=latest_room["messages"], focus=latest_room["focus"], operation_id=operations[room["id"]]["id"],
+                                    saved_plans=saved_plans(latest_room["records"]))
             with st.chat_message("user"):
                 st.markdown(question)
+            status = st.status(tr("處理中…"), expanded=True)
+            report = ProgressDisplay(status)
             try:
-                with st.spinner(tr("正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。"), show_time=True):
+                with status:
                     st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                     scroll_chat_to_bottom(st.session_state.chat_scroll_revision, waiting=True)
                     client = create_model_client(settings, api_key=api_key)
-                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request)
+                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request, progress=report)
+                report.finish()
             except (ModelError, DataError, ValueError, OSError) as exc:
+                report.abort(str(exc))
                 st.session_state.failed_question = question
                 st.error(tr_message(str(exc)))
             else:
+                # The plans themselves stay in their own answers' records; keep only the references here.
+                stored_request = {**asdict(request), "saved_plans": [
+                    {"ref": saved["ref"], "answer_number": saved["answer_number"]} for saved in request.saved_plans]}
                 record = redact_connection({
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "request": asdict(request), "result": asdict(result),
+                    "request": stored_request, "result": asdict(result),
                 }, settings.base_url, api_key)
                 safe_question, safe_answer, safe_focus = redact_connection(
                     [question, result.answer, result.focus], settings.base_url, api_key)

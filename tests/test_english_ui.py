@@ -14,7 +14,7 @@ from tronclass.workload import task_risks, workload_summary
 
 CJK = re.compile(r"[一-鿿]")
 UI_FILES = ["app.py", "tronclass/planner_ui.py", "tronclass/chat_ui.py", "tronclass/plan_response.py",
-            "tronclass/task_presentation.py"]
+            "tronclass/task_presentation.py", "tronclass/workload_view.py"]
 NOW = "2026-10-31T09:00:00+08:00"
 
 
@@ -42,9 +42,14 @@ def test_every_interface_string_has_an_english_translation():
         if isinstance(node, ast.Assign) and node.targets[0].id in {"SECTIONS", "THINKING_LABELS", "COLUMN_NAMES"}:
             mapping = ast.literal_eval(node.value)
             keys |= set(mapping if node.targets[0].id == "SECTIONS" else mapping.values())
-    from tronclass.planner_ui import RISKS, SOURCES
+    from tronclass.planner_ui import LOG_CHANNELS, LOG_DECISIONS, LOG_FILTERS, RISKS, SOURCES
+    from tronclass.plan_response import legend
     from tronclass.planning import IMPORTANCE, STATUSES
-    keys |= {*RISKS.values(), *SOURCES.values(), *IMPORTANCE.values(), *STATUSES.values(), "未驗證（System 1）", "尚未獨立查證"}
+    from tronclass.workload_view import ISSUE_TEXT
+    keys |= {*RISKS.values(), *SOURCES.values(), *IMPORTANCE.values(), *STATUSES.values(), *ISSUE_TEXT.values(),
+             *LOG_FILTERS.values(), *LOG_CHANNELS.values(), *LOG_DECISIONS.values(),
+             *(value for row in legend("zh") for value in row.values()),
+             "未驗證（System 1）", "尚未獨立查證"}
     missing = sorted(key for key in keys if CJK.search(key) and key not in EN)
     assert not missing
     assert not [value for value in EN.values() if CJK.search(value)]
@@ -168,7 +173,7 @@ def test_every_answer_keeps_its_own_sources_and_summary(monkeypatch, english):
     answers = iter(["first answer", "second answer"])
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             return AnswerResult(next(answers), "fixture", 0.01, "data-hash", "prompt-hash",
                                 tool_calls=[{"tool": "announcements", "course_id": "C01"}],
                                 sources=[{"tool": "announcements", "course_id": "C01", "id": "A04", "title": "notice"}])

@@ -61,7 +61,7 @@ def test_ui_output_budget_is_optional_and_changes_the_real_backend_settings(monk
     class Backend:
         def __init__(self, settings):
             self.settings = settings
-        def answer(self, request):
+        def answer(self, request, progress=None):
             captured.append(self.settings.max_tokens)
             return AnswerResult("回答完成", "fixture", 0.1, "hash", "prompt")
     monkeypatch.setenv("OLLAMA_MODEL", "fixture")

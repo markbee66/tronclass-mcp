@@ -1,5 +1,86 @@
 # 已知問題與驗證紀錄
 
+## 2026-12-11：驗證工具、第二輪題組與缺陷對照
+
+`evaluation.run`新增`--expect-prompt-sha`、`--expect-context-sha`（完整hash或至少前8碼），不符時在呼叫模型前停止。dry-run與每列結果多記題組hash（`cases_sha256`，以內容計算，不受縮排或BOM影響），以及本次執行的初始資料與提示hash。連本機Ollama時從`/api/tags`記錄模型digest，遠端連線不查詢、留空。每次回答前後讀取規劃資料，CSV的`planner_changed`標出資料是否改變，可核對「沒有修改」的聲明；讀取失敗時留空，不中斷執行。
+
+新增`evaluation/score.py`：讀取人工判分後的CSV，輸出Markdown報告。內容包括各題每次結果、依類別正確率、資料變動、耗時中位數與P90（最近排名法），以及服務實際回報的token用量。正確率只以正確÷（正確＋部分正確＋錯誤）計算，執行錯誤、無法判斷與未判分不計入分母，未判分另外標示；混有不同模型或hash時提醒不能合併比較。
+
+新增`evaluation/cases.round2.json`共14題（工作負擔、回顧、注入、查無資料、澄清、數值核對），預期答案依初始資料實際查詢結果撰寫；原有20題不改。`docs/defect-comparisons.md`對照五項缺陷，其中數值不符與回顧重新排程兩項，以同一份腳本化模型輸出在修正前版本（`ee5d781`、`f28ba9c`）與目前版本重現。`docs/verification-report-2026-12.md`整理本輪版本、hash、程式驗證與待執行的真實模型步驟。
+
+**仍待執行：**原有20題與第二輪14題各5次的真實模型執行與人工判分；報告中的模型結果欄位目前都是「待執行」。新介面也只用AppTest驗證，尚未在瀏覽器逐項手動確認。測試：`tests/test_evaluation.py`、`tests/test_score.py`；完整測試509項通過。
+
+## 2026-12-11：分段計時、實際處理狀態與查詢併發評估
+
+`answer(request, progress=None)`新增可選的進度回報，依實際執行順序送出各階段（讀取資料→模型規劃→核對並保存→執行查詢工具→模型回答）的開始、完成或失敗，附已耗時、工具名稱或修改類別。聊天頁改用`st.status`顯示目前步驟與累計秒數，失敗時標明是哪一步與原因，取代原本固定的「通常約 10–20 秒」提示。System 1只加同一個可選參數，送出的內容不變。
+
+`metadata.timing`保留原本三欄，另從協作紀錄取出`context_tools_seconds`、`query_tools_seconds`、`write_seconds`（該角色沒有執行時為null）與每個工具各自的`tool_seconds`；這些都是`preparation_seconds`的一部分，不影響模型往返的計算。評估CSV新增前三欄，空白代表不適用。
+
+併發評估：`python -m evaluation.latency --tools --repeat 30`透過真實stdio連到本機MCP伺服器（暫存planner.db），兩種方式交替執行。
+
+| 工具組 | 呼叫數 | 序列中位數 | 併發中位數 | 節省 | 結果相同 |
+|---|---|---|---|---|---|
+| preparation（courses、assignments、personal_tasks） | 3 | 6.7 ms | 5.5 ms | 1.2 ms | 是 |
+| cross_course（grade_overview、assignments、announcements、task_plan） | 4 | 10.4 ms | 8.2 ms | 2.1 ms | 是 |
+
+兩組都遠低於事先訂的50 ms門檻，因此維持序列查詢；寫入一律序列。等待時間主要在模型請求，不在工具。測試：`tests/test_progress_timing.py`。
+
+## 2026-12-11：操作紀錄、拒絕紀錄、資料區塊跳脫與隔離驗收
+
+planner.db新增`operation_log`表，依學生分開。伺服器的所有寫入工具（聊天的`apply_learning_updates`與表單工具）改走同一個`write`：成功時與資料在同一交易寫入紀錄，失敗時另記failed與清理過的錯誤（`clean_error`移除URL與本機路徑並限制長度）。只記工具、對象ID與變更欄位名稱，不記內容。寫入檢查拒絕（沒有修改要求、格式無效、回顧時同時寫入、對象或數值不符）時，由writer角色呼叫`log_denied_operation`記為denied／not_run。新增唯讀工具`operation_log`，兩個新工具都不在模型的工具目錄或寫入操作中。「待辦與時段」新增「操作紀錄」表，可依結果篩選。
+
+assistant路徑送給模型的資料區塊改用`data_block`，把`< > &`跳脫成`&lt; &gt; &amp;`（已獲授權；System 1 不變），規劃與回答提示各加一行說明，prompt hash改為`9ba24e38…`。注入測試把關閉標籤與指令放在公告、討論區與任務名稱，確認標籤不被破壞、讀取問題不寫入、寫入不能改到沒提到的任務，且拒絕會留下紀錄。隔離測試在同一個planner.db、conversations.db放兩位學生，確認待辦、操作紀錄與聊天室互不可見，對方任務無法修改，學生身分不符時拒絕。匯出隱私測試涵蓋協作紀錄、操作紀錄與工具錯誤。
+
+限制：表單與聊天之外直接操作資料庫不會留下紀錄；同一mutation_id重送時沿用先前結果，不重複記錄。測試：`tests/test_security_audit.py`、`tests/test_export_privacy.py`。
+
+## 2026-12-11：代理協作角色與協作紀錄
+
+新增`tronclass/agents.py`，把既有流程定義成七個角色（context、planner、write_guard、writer、retriever、answerer、renderer），以`RoleGateway`依角色檢查工具權限：retriever只能用伺服器標示`read_only_hint`的工具，writer只能用保存工具，模型角色沒有工具。越權呼叫記為denied、不送到伺服器。`Trace`記錄每一步的角色、動作、工具、決策、結果、耗時與摘要，順序倒退時中止；結果存於`metadata.collaboration`，網頁「來源與工具紀錄」新增「協作紀錄」表，JSON匯出也包含。
+
+沒有新增模型請求、重試或提示內容，prompt hash不變。`tests/test_project_scenario.py`用腳本化假模型跑完整專題情境並逐輪檢查；真實模型的同一情境仍需手動執行。說明見`docs/agent-collaboration.md`。
+
+## 2026-12-11：聊天與表單的排程顯示一致
+
+`build_plan`的結果新增`capacity`：以`task_capacity`對每項未完成待辦做截止前容量檢查（與工作負擔分析、待辦表「風險」欄及頁首同一規則）。`plan_view`把排程風險（late、deadline_at_risk）與容量風險（逾期、截止前時間不足並列出缺幾分鐘）合併到「風險」欄，未安排的任務也加上「風險」欄；所有有風險的列另列「風險提醒」。新增`legend`欄位說明，區分預測、已保存資料、分析與排程規則。
+
+聊天補上原本只有表單有的風險提醒；表單補上原本只有聊天有的依據、空白狀態文字與未安排區塊標題。兩邊只從`plan_view`取值，`tests/test_schedule_parity.py`以同一份計畫比對聊天Markdown與AppTest表單的每一列、風險提醒、說明文字與欄位說明。
+
+容量風險是保守檢查：等待中的任務只要有截止時間也計入較早截止點的需求，因此範例中已排入的資料結構練習仍標示截止前缺30分鐘。之前保存、沒有`capacity`的排程照常顯示，只是沒有容量風險。prompt hash不變；task_plan工具結果多了`capacity`與其欄位語意。
+
+## 2026-12-11：回顧先前排程改為引用原紀錄
+
+先前回顧靠模型從聊天歷史複述安排，可能漏項、改寫，或把新排程當成舊的。現在app從目前聊天室已保存的紀錄擷取每份`task_plan`結果，以`AnswerRequest.saved_plans`傳入；規劃器只看到精簡索引（ref、第幾則回答、日期、預算、已排任務），用新的`recall_plan_ref`指定要引用哪一份。程式以`plan_view`顯示那份原始紀錄，標頭寫明「引用第N則回答的原排程，未重新排程、未修改資料」，進度表標為「當時保存的實際進度」。
+
+同一輪的查詢呼叫不執行，記在`metadata.recall.skipped_calls`；同一輪有寫入操作時整批拒絕。`recall_plan_ref=0`或聊天室沒有排程時固定回覆「此聊天室沒有先前的排程紀錄」，指定的ref不存在時列出可引用的排程。新紀錄的`request.saved_plans`只存ref與回答編號，原計畫留在原回答的紀錄中，避免每輪複製。評估題可用`saved_plans`規格在執行時由本機排程工具產生先前的計畫。
+
+規劃提示與schema改變（已獲授權，query_plan_schema:v5），prompt hash改為`9451a8be…`。模型若不填`recall_plan_ref`，仍沿用從歷史回顧的舊路徑；真實模型是否穩定選用新欄位需實測。測試：`tests/test_dialogue_continuity.py`（含切換聊天室與重開網頁的AppTest）、`tests/test_evaluation.py`。
+
+## 2026-12-11：資料與證據查核
+
+新增`tronclass/evidence.py`，只做連結與計數，不判定事實：`assignments`與`course_work`每筆作業加上`related_announcements`（同課程、標題或內容提到作業簡稱的公告，依發布時間排序）、`latest_related_announcement_id`，提到截止或繳交變更時加`evidence_note`；範例資料中作業三連到A02與A04。`grade_overview`每項加上`calculation`並列出`unpublished_items`。
+
+每輪查詢記錄`evidence`：各呼叫的工具、範圍、筆數與狀態（ok／empty／failed），以及問題提到但可見作業中不存在的`unmatched_mentions`。`evidence`送入回答模型的上下文（已獲授權），模型回答與直接回覆後再由程式附加固定的「查核」說明。查詢工具失敗時不呼叫回答模型，回傳`route=tool_failure`的程式說明；已保存的變更先列確認表。
+
+回答提示新增一行欄位說明，prompt hash改為`3d4611f5…`，context hash不變。限制：簡稱比對是字面比對，公告用其他寫法（例如「HW3」）時不會連結；`unmatched_mentions`只辨識「作業／心得報告／Lab＋序號」。由程式產生的排程與工作負擔回答不附加查核說明。測試：`tests/test_evidence_checks.py`。
+
+## 2026-12-11：寫入對象與數值核對
+
+寫入前的`verify_actions`把同名檢查擴大為一般對象檢查：有完整ID時目標須在其中；有名稱（完整名稱或其他待辦沒有的3字以上片段）時目標須是被提到的待辦，同名者仍需已確認焦點；兩者皆無時只接受已確認的目前任務。已確認焦點不能覆蓋訊息中提到的另一個名稱。
+
+分鐘數核對只檢查、不補值：已投入、剩餘與原估須能從本則訊息讀出（阿拉伯與中文數字、小時換算、「一個半小時」），關鍵字之後的數字只對應該欄位，可擋下欄位對調；與已保存值相同的欄位不視為新數值；「做完」可寫入剩餘0。這不恢復12-07撤回的文字補全，模型未提出的操作仍不會由程式代寫。
+
+不符時回傳`route=clarification`的一般回答並保存在聊天室，不寫入也不執行同輪查詢；已有焦點時保留，沒有時記下未確認的候選。原本以錯誤顯示的同名拒絕改為此回答，相關測試已更新。保存後`verify_saved`逐欄比對要求與實際保存值，確認表新增「核對」列並註明規則性變更。
+
+限制：名稱比對是字面片段，口語別名（例如「統計那個」）仍需焦點或完整名稱；數字只核對是否出現在訊息及其欄位關鍵字之後，無關鍵字時任何出現過的數字都會被接受。測試：`tests/test_action_verification.py`。
+
+## 2026-12-11：工作負擔分析
+
+新增唯讀MCP工具`workload_overview`與`tronclass/workload.py`的`workload_analysis`：依分析截止日彙整範圍內剩餘工時、連同前置任務共需的工時、已登錄可用時間、時間缺口與最早缺口點，逐項列出原因代碼（overdue、waiting、needs_estimate、zero_remaining、blocked_by_dependency、no_availability、insufficient_time），另列等待中、缺工時、無截止及範圍之後的任務。聊天與「待辦與時段」共用`workload_view`；聊天只查排程或工作負擔且沒有寫入時由程式渲染，不增加模型請求。
+
+前置鏈判斷抽成`planning.dependency_chain`，排程與分析共用；未安排原因措辭一致。頁首風險與待辦表「風險」欄改用同一分析，已計入未完成前置任務的工時，修正前一版「未考慮前置任務」的限制；等待中的任務標為「等待中」，不再顯示「時間足夠」。逾期工作會先占用之後每個截止點的容量。
+
+規劃提示與查詢計畫schema加入工作負擔說明（已獲授權），prompt hash因此改變，舊評估結果不能直接比較。程式測試新增`tests/test_workload_analysis.py`；真實模型是否在工作量問題選用此工具仍需實測。
+
 ## 2026-12-11：英文介面、工作負擔總覽與排程顯示統一
 
 新增 English／中文介面切換，預設 English。介面字串以中文原文為鍵，`tests/test_english_ui.py` 用 AST 檢查每個介面字串都有英文翻譯。後端錯誤訊息只翻譯已知句子，其餘保留完整中文並標示。模型回答語言未改：英文提問仍可能得到中文回答，因為調整提示詞屬於 System 1 送出內容的變更，需另行授權。聊天中的排程回答仍輸出中文，因為它會作為歷史再送給模型。
@@ -67,7 +148,7 @@
 1. 多聊天室保存與追問焦點已整合；真實模型對「作業二→查成績」的語意理解仍需獨立實測。
 2. 同條件下的真實模型答案品質與整體延遲比較仍待執行。先前輸入增加五至六倍不是已證實的統計結果；精簡工具目錄不代表整個問題已完全解決。
 3. 真實模型可能漏採更正公告、選錯工具或誤解寫入命令。新增證據、結構驗證與計算工具不能代替真實模型驗收。
-4. 正式題組與人工判分規則見`docs/learning-verification.md`。目前尚無20題重複測試的模型正確率。
+4. 正式題組與人工判分規則見`docs/learning-verification.md`。目前尚無20題重複測試的模型正確率；第二輪14題與判分報告工具已備妥，同樣待真實模型執行（見`docs/verification-report-2026-12.md`）。
 
 ## 功能邊界
 
