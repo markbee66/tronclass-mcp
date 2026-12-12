@@ -251,6 +251,50 @@ def clear_connection():
         st.session_state.connection_storage_error = str(exc)
 
 
+def remember_cloudflare_connection():
+    try:
+        connection_store.save_cloudflare_connection(st.session_state.get("cloudflare_account_id", ""),
+                                                    st.session_state.get("cloudflare_api_token", ""))
+        st.session_state.pop("cloudflare_storage_error", None)
+    except connection_store.ConnectionStorageError as exc:
+        st.session_state.cloudflare_storage_error = str(exc)
+
+
+def restore_cloudflare_connection():
+    fields = ("cloudflare_account_id", "cloudflare_api_token")
+    if st.session_state.get("cloudflare_connection_initialized") and all(field in st.session_state for field in fields):
+        return
+    st.session_state.cloudflare_connection_initialized = True
+    if any(st.session_state.get(field, "") for field in fields):
+        # Migrate fields from an already-open page without requiring re-entry.
+        remember_cloudflare_connection()
+        return
+    try:
+        saved = connection_store.load_cloudflare_connection()
+        if saved is not None:
+            for field, value in zip(fields, saved):
+                st.session_state[field] = value
+    except connection_store.ConnectionStorageError as exc:
+        st.session_state.cloudflare_storage_error = str(exc)
+
+
+def change_cloudflare_connection():
+    invalidate_connection()
+    remember_cloudflare_connection()
+
+
+def clear_cloudflare_connection():
+    invalidate_connection()
+    for field in ("cloudflare_account_id", "cloudflare_api_token"):
+        st.session_state[field] = ""
+    st.session_state.cloudflare_connection_initialized = True
+    try:
+        connection_store.forget_cloudflare_connection()
+        st.session_state.pop("cloudflare_storage_error", None)
+    except connection_store.ConnectionStorageError as exc:
+        st.session_state.cloudflare_storage_error = str(exc)
+
+
 def choose_model():
     selected = st.session_state.get("ollama_model_choice")
     if selected and selected != "手動輸入":
@@ -278,7 +322,8 @@ def main():
     room_controls = st.sidebar.container()
     with st.sidebar:
         st.header(tr("模型設定"))
-        providers = {"ollama": "Ollama", "cloudflare": "Cloudflare → Claude"}
+        providers = {"ollama": "Ollama", "cloudflare_workers": tr("Cloudflare Workers AI（免費額度）"),
+                     "cloudflare": "Cloudflare → Claude"}
         # The page always opens on remote Ollama; LLM_PROVIDER and [app] provider still drive the CLI.
         provider = st.selectbox(tr("模型服務"), list(providers), index=0,
                                 format_func=providers.get, key="model_provider", on_change=invalidate_connection)
@@ -288,6 +333,7 @@ def main():
             st.error(tr("設定有誤：{error}", error=tr_message(str(exc))))
             st.stop()
         api_key = ""  # UI never falls back to a process-wide Ollama credential.
+        cloudflare_account_id = defaults.cloudflare_account_id
         remote = False
         if provider == "ollama":
             mode = st.selectbox(tr("Ollama 連線方式"), ["本機 Ollama", "遠端 Ollama API"], index=1, format_func=tr,
@@ -332,22 +378,63 @@ def main():
                 elif model and model not in st.session_state.ollama_models:
                     st.warning(tr("清單中沒有此模型名稱，請確認名稱與 tag。"))
         else:
-            base_url = st.text_input(tr("模型服務網址"), value=defaults.base_url, key="base_url_cloudflare", disabled=True)
-            model = st.text_input(tr("模型名稱"), value=defaults.model, key="model_name_cloudflare",
-                                  placeholder="anthropic/claude-…")
+            restore_cloudflare_connection()
+            st.button(tr("清除 Cloudflare 帳戶／Token"), on_click=clear_cloudflare_connection)
+            cloudflare_account_id = st.text_input("Cloudflare Account ID",
+                                                  value=defaults.cloudflare_account_id if "cloudflare_account_id" not in st.session_state else None,
+                                                  key="cloudflare_account_id",
+                                                  on_change=change_cloudflare_connection,
+                                                  help=tr("在 Cloudflare 後台複製 32 位 Account ID；程式會自動產生服務網址。")).strip()
+            suffix = "/v1" if provider == "cloudflare" else ""
+            base_url = (f"https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai{suffix}"
+                        if cloudflare_account_id else "")
+            api_key = st.text_input("Cloudflare API Token", type="password", key="cloudflare_api_token",
+                                    on_change=change_cloudflare_connection,
+                                    help=tr("使用目前 Windows 帳戶加密保存，下次開啟自動帶入。留空時使用本機設定或環境變數。"))
+            st.caption(tr("Cloudflare 帳戶 ID 與 Token 會自動記住；清除按鈕可刪除已保存的設定。"))
+            if st.session_state.get("cloudflare_storage_error"):
+                st.warning(tr_message(st.session_state.cloudflare_storage_error))
+            api_key = api_key.strip() or config.cloudflare_token()
+            if provider == "cloudflare_workers":
+                model = st.selectbox(tr("模型名稱"), config.WORKERS_FREE_MODELS,
+                                     index=config.WORKERS_FREE_MODELS.index(defaults.model),
+                                     key="model_name_cloudflare_workers")
+            else:
+                model = st.text_input(tr("模型名稱"), value=defaults.model, key="model_name_cloudflare",
+                                      placeholder="anthropic/claude-…")
             check_connection = st.button(tr("檢查憑證"))
         temperature = st.number_input("Temperature", min_value=0.0, max_value=1.0 if provider == "cloudflare" else 2.0,
                                       value=defaults.temperature, step=0.1, key=f"temperature_{provider}")
         if provider == "cloudflare":
-            st.caption(tr("金鑰從本機設定讀取。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。"))
+            st.caption(tr("可直接填入 Cloudflare API Token。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。"))
+        elif provider == "cloudflare_workers":
+            st.caption(tr("Workers Free 每日 10,000 Neurons，用完會停止；Workers Paid 超額可能計費。此模式直接使用 Workers AI，不使用 Claude。"))
         max_tokens = defaults.max_tokens
-        if provider == "ollama":
+        if provider in {"ollama", "cloudflare_workers"}:
             limit_output = st.checkbox(tr("自訂輸出長度上限"), value=defaults.max_tokens is not None,
-                                       key="limit_output_ollama")
+                                       key=f"limit_output_{provider}")
             max_tokens = int(st.number_input(tr("最大輸出 token"), min_value=1,
-                value=defaults.max_tokens or 8192, step=1024, key="max_tokens_ollama")) if limit_output else None
+                value=defaults.max_tokens or 8192, step=1024, key=f"max_tokens_{provider}")) if limit_output else None
             st.caption(tr("未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。"))
         thinking = "default"
+        timeout_seconds = defaults.timeout_seconds
+        if provider == "cloudflare_workers":
+            timeout_seconds = st.number_input(tr("單次請求等待上限（秒）"), min_value=1.0,
+                                               value=float(defaults.timeout_seconds), step=30.0,
+                                               key="timeout_cloudflare_workers",
+                                               help=tr("只調整本機等待時間，不會加速模型；Cloudflare 自己的逾時限制仍可能先觸發。"))
+            if model == config.DEFAULT_WORKERS_MODEL:
+                thinking = st.selectbox(tr("思考模式"), config.WORKERS_REASONING_LEVELS,
+                                       index=(config.WORKERS_REASONING_LEVELS.index(defaults.thinking)
+                                              if defaults.thinking in config.WORKERS_REASONING_LEVELS else 0),
+                                       format_func=lambda k: tr(THINKING_LABELS[k]), key="thinking_cloudflare_workers")
+                st.caption(tr("Qwen 模型預設為 xhigh；降低努力值可能影響回答品質，也不保證整題更快。"))
+            else:
+                glm_modes = {"default": tr("模型預設"), "on": tr("開啟思考"), "off": tr("關閉（非思考）")}
+                thinking = st.selectbox(tr("思考模式"), list(glm_modes), format_func=glm_modes.get,
+                                       index=list(glm_modes).index(defaults.thinking) if defaults.thinking in glm_modes else 0,
+                                       key="thinking_cloudflare_workers_glm")
+                st.caption(tr("GLM 提供思考開／關，沒有 low／medium／xhigh 努力值；關閉思考可能影響複雜問題的回答品質。"))
         if provider == "ollama":
             default_thinking = "medium" if defaults.thinking == "on" else defaults.thinking
             if st.session_state.get("thinking_ollama") == "on":
@@ -381,7 +468,9 @@ def main():
         if connection_error:
             settings_url = "http://localhost:11434/v1"
         settings = replace(defaults, base_url=settings_url, model=model.strip(),
-                           temperature=temperature, max_tokens=max_tokens, thinking=thinking, reference_time=reference_time.strip())
+                           cloudflare_account_id=cloudflare_account_id,
+                           temperature=temperature, max_tokens=max_tokens, thinking=thinking,
+                           timeout_seconds=timeout_seconds, reference_time=reference_time.strip())
         snapshot = CourseRepository(settings.db_path).snapshot(settings.student_id)
         mcp_host = session_mcp_host(st.session_state, settings)
         planner_state, mcp_metadata = call_mcp(settings, "planning_state", host=mcp_host)
@@ -528,7 +617,9 @@ def main():
             with st.chat_message("user"):
                 st.markdown(question)
             try:
-                with st.spinner(tr("正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。"), show_time=True):
+                waiting_message = (tr("正在等待 Workers AI 回應…單次請求逾時設定 {seconds:g} 秒。", seconds=settings.timeout_seconds)
+                                   if provider == "cloudflare_workers" else tr("正在讀取課程資料並等待模型回答…通常約 10–20 秒，複雜問題可能超過 1 分鐘。"))
+                with st.spinner(waiting_message, show_time=True):
                     st.session_state.chat_scroll_revision = st.session_state.get("chat_scroll_revision", 0) + 1
                     scroll_chat_to_bottom(st.session_state.chat_scroll_revision, waiting=True)
                     client = create_model_client(settings, api_key=api_key)
