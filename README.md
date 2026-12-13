@@ -1,4 +1,4 @@
-# TronClass 課業助理：Streamlit + SQLite + Ollama / Cloudflare Claude
+# TronClass 課業助理：Streamlit + SQLite + Ollama / Cloudflare Workers AI / Claude
 
 側邊欄的 **Language / 語言** 會自動保存最後選擇；關閉網頁或重新啟動程式後，會沿用所選語言。設定存於執行程式的電腦上，目前使用者的 `%LOCALAPPDATA%\TronClassAssistant\ui-language.json`，不會跨電腦同步。尚未選擇或儲存檔無效時，使用 `TRONCLASS_UI_LANGUAGE` 指定的預設語言（`en`／`zh`），未指定則為英文。保存失敗會顯示提示，當次選擇仍有效。
 
@@ -208,11 +208,35 @@ New-NetFirewallRule -Name "TronClass-API-VPN-8080" -DisplayName "TronClass API f
 | 逾時或模型繁忙 | 先確認 ZeroTier 已連線與裝置已授權，再檢查 relay 延遲、GPU、Ollama、context 與 client timeout；不自動補送模型請求 |
 | 其他 HTTPS／本機入口連線錯誤 | 沿用系統代理、DNS、憑證或防火牆原因提示；回報只附安全錯誤類型，勿附憑證、代理位址或私有設定 |
 
-## Cloudflare → Claude
+## Cloudflare Workers AI（免費額度）
+
+不加值的 Cloudflare Workers Free 帳戶可在左側「模型服務」選 **Cloudflare Workers AI（免費額度）**，填入與 Claude 相同的 **Cloudflare Account ID**、**Cloudflare API Token**。兩個 Cloudflare 選項共用本機加密記住的帳戶與 token，重新開啟網頁後自動帶入；不需要填網址或重新申請金鑰。按 **檢查憑證** 後再送出問題；恢復已保存欄位不會自動發送 API 請求，憑證檢查只確認 token active，模型權限與剩餘免費額度仍以實際問答為準。
+
+預設選 `@cf/qwen/qwen3.8-27b`，作為長上下文與推理問答的首選候選；亦可選 `@cf/zai-org/glm-4.7-flash`。這是依模型規格選擇，尚未以本專案題庫證明哪個模型的實際正確率最高。[Qwen 模型規格](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)、[GLM 模型規格](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/)
+
+Workers Free 每天有 **10,000 Neurons**，於台灣時間 **08:00** 重置。用完免費額度後請求會停止；若帳戶改用 Workers Paid，超額可能計費。Neurons 是模型運算用量，不等同於問題數，長上下文、推理與多次模型請求都會消耗額度。[官方額度與費率](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+
+此入口直接使用 `/accounts/{account_id}/ai/run/{model}`，不附 AI Gateway 設定，不經 Claude Unified Billing，亦不會在錯誤或額度用盡時自動換成付費模型。模型清單僅包含本次查核可在 Free 方案使用的候選；供應商日後可能調整資格。問答維持 `stream=false` 與原有資料／工具流程；未勾選自訂輸出上限時省略輸出 token 上限，由模型決定。思考文字不顯示或匯出。
+
+Qwen3.8 的「思考模式」可手動選模型預設、low、medium、xhigh；預設不送努力值，沿用模型的 xhigh。降低努力值可能影響回答品質，也不保證整題更快。GLM-4.7-Flash 沒有這三檔努力值，但可選模型預設、開啟思考或關閉思考：透過 `chat_template_kwargs.enable_thinking` 真正切換推理，不傳 Qwen 的 `reasoning_effort`。預設不送開關，保留模型原有設定；關閉可能影響複雜問題的回答品質。[Qwen 參數](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)、[Cloudflare GLM 完整規格](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/workers-ai-models/glm-4.7-flash.json)
+
+Workers AI 的本機單次請求等待上限預設 **600 秒**，可在網頁的「單次請求等待上限（秒）」調整；環境變數 `LLM_TIMEOUT_SECONDS` 可覆寫初始值。這只是避免在舊的 180 秒時過早中止，不會使模型變快，也不能延長 Cloudflare 自己的限制。一次問答可能有查詢規劃與回答兩次模型請求，此設定不是整題總時間。憑證檢查仍固定等待 10 秒。
+
+請求附上 `options.rejectIfBusy=true`，容量不足時直接回報，不進入容量佇列，也不自動重試。HTTP 429 中的 Cloudflare `3040` 會顯示服務容量已滿，`3036` 則顯示每日免費額度已用完；本機逾時會顯示當次等待設定，HTTP 408 另標示為 Cloudflare 服務端逾時。三分鐘中止本身無法證明是模型推理、排隊或網路造成。[拒絕忙碌請求](https://developers.cloudflare.com/workers-ai/features/reject-if-busy/)、[錯誤碼](https://developers.cloudflare.com/workers-ai/platform/errors/)
+
+CLI／批次評估可設定 `LLM_PROVIDER=cloudflare_workers`；預設無需另外填模型。可選的 `CLOUDFLARE_WORKERS_MODEL` 與 Claude 的 `CLOUDFLARE_MODEL` 分開，兩者共用 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`。CLI 沿用上述本機設定或環境變數；程式不自動讀取 `.env`。
+
+## Cloudflare → Claude（付費）
 
 介面左側可切換 **Cloudflare → Claude** 與 **Ollama**（本機或遠端），共用相同的資料選擇與問答流程。Cloudflare 使用帳戶 REST API 的 Anthropic Messages 格式，預設模型為 `anthropic/claude-haiku-4.5`。底層 adapter 會把共用 messages 中的 system 訊息移到 Anthropic 的 `system` 欄位，其餘對話順序保持一致。
 
-將 `.streamlit/secrets.example.toml` 複製為 `.streamlit/secrets.toml`，只在本機填入帳戶 ID 與 token。該檔已被 Git 忽略；金鑰不放在 `Settings`、模型 metadata 或匯出紀錄中。環境變數可覆寫同名設定，程式不會自動讀取上層 `.env`。
+在網頁左側填入 **Cloudflare Account ID** 與 **Cloudflare API Token**，不需要填網址。每次編輯會使用目前 Windows 使用者的 DPAPI 加密保存，下次開啟任一 Cloudflare 模式時自動帶入；已有網頁中填入的欄位也會在更新後自動保存。Cloudflare 與 Ollama 的已記住設定分開保存；金鑰不以明文寫入檔案，不進入對話或匯出紀錄。
+
+按 **清除 Cloudflare 帳戶／Token** 會清空目前欄位並刪除 Cloudflare 的加密記錄，不影響 Ollama。已開啟的其他網頁保留各自的欄位；清除後的新網頁不再帶入已刪設定。保存或讀取失敗時會顯示提示，目前輸入與資料查詢仍可使用。
+
+已記住的網頁輸入優先於本機設定。沒有已記住的 Account ID 時，會帶入下列本機設定的帳戶 ID；Token 留空時則沿用下列本機設定或環境變數。清除加密記錄不會修改這些本機設定。貼入或恢復 token 後按 **檢查憑證**；程式不會因為恢復 Cloudflare 欄位而自動呼叫 API。
+
+也可將 `.streamlit/secrets.example.toml` 複製為 `.streamlit/secrets.toml`，只在本機填入帳戶 ID 與 token。該檔已被 Git 忽略；金鑰不放在 `Settings`、模型 metadata 或匯出紀錄中。環境變數可覆寫同名檔案設定，程式不會自動讀取上層 `.env`。CLI 沿用本機設定與環境變數。
 
 ```toml
 [app]
@@ -225,6 +249,8 @@ CLOUDFLARE_MODEL = "anthropic/claude-haiku-4.5"
 ```
 
 端點由帳戶 ID 組成 `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/messages`；未指定 `CLOUDFLARE_GATEWAY_ID` 時使用帳戶的 default Gateway。這條路徑使用 Cloudflare token，第三方模型透過 Unified Billing 計費，需 Workers AI Read 權限與可用 credits。[Cloudflare 官方 REST API 說明](https://developers.cloudflare.com/ai-gateway/usage/rest-api/)
+
+服務網址由 Account ID 自動產生，介面不提供網址輸入。網頁輸入另外以 DPAPI 加密保存，不會改寫 secrets.toml 或環境變數；CLI 仍從原本的本機設定與環境讀取。
 
 「檢查憑證」只確認 token 是否 active，不代表模型權限、計費或額度已通過。實際問答收到 HTTP 402 時，請先確認 Unified Billing 與 credits；401／403 則需檢查權限或帳戶範圍。錯誤不會被偽裝為模型回答。
 
@@ -383,17 +409,19 @@ print(result.answer)
 |---|---|
 | `TRONCLASS_DB_PATH` | `sample_data/course.db`，相對路徑以專案根目錄起算 |
 | `TRONCLASS_STUDENT_ID` | `S11200001` |
-| `LLM_PROVIDER` | `ollama`，可由本機 `[app] provider` 選為 `cloudflare`；用於 CLI／批次評估，Streamlit 介面固定以遠端 Ollama 開啟 |
+| `LLM_PROVIDER` | `ollama`、`cloudflare_workers`（Workers AI 免費額度）或 `cloudflare`（Claude）；用於 CLI／批次評估，Streamlit 介面固定以遠端 Ollama 開啟 |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` |
 | `OLLAMA_MODEL` | 空白，需填已安裝的完整名稱 |
 | `OLLAMA_API_KEY` | CLI／批次使用，遠端閘道有金鑰保護時必填，不匯出；Streamlit 使用密碼欄位與 Windows 加密本機記憶 |
 | `CLOUDFLARE_ACCOUNT_ID` | 空白，使用 Cloudflare 時必填 |
 | `CLOUDFLARE_API_TOKEN` | 只從本機設定或環境讀取，不匯出 |
 | `CLOUDFLARE_MODEL` | `anthropic/claude-haiku-4.5` |
+| `CLOUDFLARE_WORKERS_MODEL` | `@cf/qwen/qwen3.8-27b`；僅用於 Workers AI 免費額度模式 |
+| `CLOUDFLARE_WORKERS_THINKING` | `default`；Qwen3.8 可選 `low`、`medium`、`xhigh`，GLM 可選 `on`、`off` |
 | `CLOUDFLARE_GATEWAY_ID` | 空白，使用帳戶 default Gateway |
 | `LLM_TEMPERATURE` | `0` |
 | `LLM_SEED` | `42` |
-| `LLM_TIMEOUT_SECONDS` | `180` |
+| `LLM_TIMEOUT_SECONDS` | Workers AI 未設定時為 `600`，其他服務為 `180`；網頁可調 Workers AI 的單次請求等待上限 |
 | `LLM_MAX_TOKENS` | Ollama：未指定，空白／0 不送上限；Claude：`2048`，需正整數 |
 | `OLLAMA_THINKING` | `default`（不送參數）；`off`／`on` 送出 `reasoning_effort`，僅 Ollama |
 | `REFERENCE_TIME` | `2026-10-31T09:00:00+08:00` |

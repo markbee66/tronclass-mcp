@@ -23,7 +23,32 @@ EN = {
         "Cannot save the language setting; check that your user folder is writable. Your current selection still applies.",
     "模型設定": "Model settings",
     "模型服務": "Model service",
+    "單次請求等待上限（秒）": "Per-request timeout (seconds)",
+    "只調整本機等待時間，不會加速模型；Cloudflare 自己的逾時限制仍可能先觸發。":
+        "Changes only the local wait time, not model speed. Cloudflare may time out first.",
+    "Qwen 模型預設為 xhigh；降低努力值可能影響回答品質，也不保證整題更快。":
+        "Qwen defaults to xhigh. Lower effort may affect answer quality and does not guarantee a faster overall answer.",
+    "開啟思考": "Enable thinking",
+    "GLM 提供思考開／關，沒有 low／medium／xhigh 努力值；關閉思考可能影響複雜問題的回答品質。":
+        "GLM supports thinking on/off, not low/medium/xhigh effort. Turning it off may affect answers to complex questions.",
+    "Workers AI 思考設定無效：Qwen3.8 使用 default／low／medium／xhigh，GLM 使用 default／on／off。":
+        "Invalid Workers AI thinking setting: Qwen3.8 supports default/low/medium/xhigh; GLM supports default/on/off.",
+    "正在等待 Workers AI 回應…單次請求逾時設定 {seconds:g} 秒。":
+        "Waiting for Workers AI... Per-request timeout: {seconds:g} seconds.",
+    "Cloudflare Workers AI（免費額度）": "Cloudflare Workers AI (free allowance)",
+    "Workers Free 每日 10,000 Neurons，用完會停止；Workers Paid 超額可能計費。此模式直接使用 Workers AI，不使用 Claude。":
+        "Workers Free includes 10,000 Neurons daily and stops at the limit; Workers Paid may charge for excess usage. This mode uses Workers AI directly, without Claude.",
+    "Workers AI 免費額度模式僅支援清單中的模型。":
+        "Workers AI free-allowance mode supports only the listed models.",
+    "請選擇 Workers AI 模型。": "Select a Workers AI model.",
+    "Workers AI 請求失敗，請確認模型權限與免費額度。":
+        "Workers AI request failed. Check model permissions and free allowance.",
+    "Workers AI 未回傳預期的回答格式。": "Workers AI returned an unexpected response format.",
+    "Workers AI 沒有回傳文字回答。": "Workers AI returned no text answer.",
+    "Workers AI 回傳的模型名稱格式錯誤。": "Workers AI returned an invalid model name.",
     "設定有誤：{error}": "Invalid settings: {error}",
+    "LLM_PROVIDER 需為 ollama、cloudflare 或 cloudflare_workers。":
+        "LLM_PROVIDER must be ollama, cloudflare, or cloudflare_workers.",
     "Ollama 連線方式": "Ollama connection",
     "本機 Ollama": "Local Ollama",
     "遠端 Ollama API": "Remote Ollama API",
@@ -46,9 +71,22 @@ EN = {
     "服務尚未提供模型，請聯絡負責人。": "The service offers no models yet; contact the owner.",
     "清單中沒有此模型名稱，請確認名稱與 tag。": "This model is not in the list; check the name and tag.",
     "模型服務網址": "Model service URL",
+    "在 Cloudflare 後台複製 32 位 Account ID；程式會自動產生服務網址。":
+        "Copy the 32-character Account ID from the Cloudflare dashboard. The service URL is generated automatically.",
+    "使用目前 Windows 帳戶加密保存，下次開啟自動帶入。留空時使用本機設定或環境變數。":
+        "Encrypted with your Windows account and restored next time. Leave blank to use local settings or environment variables.",
+    "清除 Cloudflare 帳戶／Token": "Clear Cloudflare account/token",
+    "Cloudflare 帳戶 ID 與 Token 會自動記住；清除按鈕可刪除已保存的設定。":
+        "Cloudflare account ID and token are remembered automatically; Clear deletes the saved settings.",
     "檢查憑證": "Check credentials",
-    "金鑰從本機設定讀取。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。":
-        "The key is read from local settings. Questions use Cloudflare account credit; Claude mode uses no seed.",
+    "可直接填入 Cloudflare API Token。問答會使用 Cloudflare 帳戶額度；Claude 模式不使用 seed。":
+        "Enter your Cloudflare API Token directly. Questions use Cloudflare account credit; Claude mode uses no seed.",
+    "請填入 Cloudflare API Token，或於本機 secrets.toml 或環境變數設定 CLOUDFLARE_API_TOKEN。":
+        "Enter a Cloudflare API Token, or set CLOUDFLARE_API_TOKEN in local secrets.toml or environment variables.",
+    "Cloudflare API Token 格式無效，請重新貼上金鑰。":
+        "Invalid Cloudflare API Token format. Paste the token again.",
+    "Cloudflare API Token 不可放在 URL 中，請只填入金鑰欄位。":
+        "Do not put the Cloudflare API Token in the URL. Use only the token field.",
     "自訂輸出長度上限": "Custom output limit",
     "最大輸出 token": "Max output tokens",
     "未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。":
@@ -417,6 +455,9 @@ EN = {
 # Backend messages are written in Chinese. Translate the known sentences; anything
 # left untranslated is shown in full rather than half-translated.
 MESSAGE_PATTERNS = [(re.compile(pattern), replacement) for pattern, replacement in [
+    (r"Workers AI 在 ([0-9.]+) 秒內未收到完整回應。", r"Workers AI did not return a complete response within \1 seconds. "),
+    (r"Cloudflare 憑證檢查逾時（([0-9.]+) 秒），請確認網路後重試。", r"Cloudflare credential check timed out after \1 seconds. Check your network and try again."),
+    (r"Cloudflare Workers AI 回傳 HTTP (\d+)。", r"Cloudflare Workers AI returned HTTP \1. "),
     (r"模型服務回傳 HTTP (\d+)。", r"The model service returned HTTP \1. "),
     (r"Cloudflare 回傳 HTTP (\d+)。", r"Cloudflare returned HTTP \1. "),
     (r"請等待 (\d+) 秒後再試。", r"Wait \1 seconds and try again. "),
@@ -424,6 +465,21 @@ MESSAGE_PATTERNS = [(re.compile(pattern), replacement) for pattern, replacement 
     (r"MCP 工具 (\w+) 執行失敗，請檢查輸入與資料。", r"MCP tool \1 failed; check the input and data."),
 ]]
 MESSAGE_SENTENCES = {
+    "這是本機等待上限，原因尚未確認；可調整「單次請求等待上限（秒）」後手動重試。":
+        "This is the local wait limit; the cause is unconfirmed. Adjust Per-request timeout and retry manually.",
+    "今日 Workers AI 免費額度已用完（3036），台灣時間 08:00 重置。":
+        "Today's Workers AI free allowance is exhausted (3036); it resets at 08:00 Taiwan time.",
+    "Workers AI 推論容量已滿（3040），請稍後再試。":
+        "Workers AI inference capacity is full (3040); try again later.",
+    "Cloudflare 服務端已回報請求逾時，延長本機等待上限不一定能解決。":
+        "Cloudflare reported a server-side request timeout; increasing the local timeout may not resolve it.",
+    "請確認 Cloudflare token 與 Workers AI 權限。": "Check the Cloudflare token and Workers AI permissions.",
+    "請確認帳戶範圍、Workers AI 權限及模型是否開放給 Workers Free。":
+        "Check account scope, Workers AI permissions, and model availability on Workers Free.",
+    "請確認 Workers Free 方案及可用免費額度。": "Check the Workers Free plan and remaining free allowance.",
+    "請確認 Workers AI 每日免費額度與頻率限制，稍後再試。":
+        "Check Workers AI daily free allowance and rate limits, then try again later.",
+    "請確認模型、帳戶權限與 Workers AI 服務狀態。": "Check the model, account permissions, and Workers AI service status.",
     "無法連線 Ollama。": "Cannot connect to Ollama: ",
     "原因未能判定；": "cause undetermined; ",
     "請稍候再試。": "Try again shortly. ",

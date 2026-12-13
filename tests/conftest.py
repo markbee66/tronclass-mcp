@@ -11,14 +11,15 @@ def isolate_local_cloud_credentials(monkeypatch, tmp_path):
     from tronclass.mcp_server import create_server
     monkeypatch.setattr(tronclass.config, "SECRETS_PATH", tmp_path / "no-secrets.toml")
     monkeypatch.setattr(tronclass.connection_store, "CONNECTION_PATH", tmp_path / "remote-connection.dpapi")
+    monkeypatch.setattr(tronclass.connection_store, "CLOUDFLARE_CONNECTION_PATH", tmp_path / "cloudflare-connection.dpapi", raising=False)
     monkeypatch.setattr(tronclass.i18n, "LANGUAGE_PATH", tmp_path / "ui-language.json", raising=False)
     monkeypatch.setenv("TRONCLASS_PLANNER_DB_PATH", str(tmp_path / "planner.db"))
     monkeypatch.setenv("TRONCLASS_CONVERSATIONS_DB_PATH", str(tmp_path / "conversations.db"))
     monkeypatch.setattr(tronclass.mcp_bridge, "server_target", create_server)
     # Older UI tests find widgets by their Chinese labels; English tests set "en" themselves.
     monkeypatch.setenv("TRONCLASS_UI_LANGUAGE", "zh")
-    for name in ("LLM_PROVIDER", "LLM_MAX_TOKENS", "OLLAMA_API_KEY", "OLLAMA_BASE_URL", "OLLAMA_MODEL", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN",
-                 "CLOUDFLARE_MODEL", "CLOUDFLARE_GATEWAY_ID"):
+    for name in ("LLM_PROVIDER", "LLM_MAX_TOKENS", "LLM_TIMEOUT_SECONDS", "OLLAMA_API_KEY", "OLLAMA_BASE_URL", "OLLAMA_MODEL", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN",
+                 "CLOUDFLARE_MODEL", "CLOUDFLARE_WORKERS_MODEL", "CLOUDFLARE_WORKERS_THINKING", "CLOUDFLARE_GATEWAY_ID"):
         monkeypatch.delenv(name, raising=False)
     yield
     from tronclass.mcp_host import close_mcp_hosts
