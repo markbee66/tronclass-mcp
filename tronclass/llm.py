@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, getproxies, proxy_bypass
 
-from tronclass.config import Settings, cloudflare_token, is_zerotier_gateway
+from tronclass.config import DEFAULT_WORKERS_MODEL, Settings, cloudflare_token, is_zerotier_gateway
 from tronclass.export_privacy import redact_connection
 
 
@@ -39,6 +39,36 @@ class Completion:
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+def _workers_timeout_message(seconds, credential_check):
+    if credential_check:
+        return f"Cloudflare 憑證檢查逾時（{seconds:g} 秒），請確認網路後重試。"
+    return (f"Workers AI 在 {seconds:g} 秒內未收到完整回應。這是本機等待上限，原因尚未確認；"
+            "可調整「單次請求等待上限（秒）」後手動重試。")
+
+
+def _workers_error_hint(error):
+    if error.code == 429:
+        # Read only a bounded error envelope, never echo its free-form messages.
+        try:
+            body = json.loads(error.read(65536))
+            errors = body.get("errors", []) if isinstance(body, dict) else []
+            codes = {item.get("code") for item in errors
+                     if isinstance(item, dict) and type(item.get("code")) is int} if isinstance(errors, list) else set()
+        except (OSError, ValueError, TypeError, AttributeError):
+            codes = set()
+        if 3036 in codes:
+            return "今日 Workers AI 免費額度已用完（3036），台灣時間 08:00 重置。"
+        if 3040 in codes:
+            return "Workers AI 推論容量已滿（3040），請稍後再試。"
+    return {
+        401: "請確認 Cloudflare token 與 Workers AI 權限。",
+        403: "請確認帳戶範圍、Workers AI 權限及模型是否開放給 Workers Free。",
+        402: "請確認 Workers Free 方案及可用免費額度。",
+        408: "Cloudflare 服務端已回報請求逾時，延長本機等待上限不一定能解決。",
+        429: "請確認 Workers AI 每日免費額度與頻率限制，稍後再試。",
+    }.get(error.code, "請確認模型、帳戶權限與 Workers AI 服務狀態。")
 
 
 def retry_hint(value):
@@ -109,6 +139,7 @@ class HttpModelClient:
 
     def _request(self, path: str, payload=None, timeout=None, headers=None, base_url=None):
         base = self.settings.base_url if base_url is None else base_url
+        effective_timeout = timeout or self.settings.timeout_seconds
         if not base:
             raise ModelError("尚未設定模型服務。Cloudflare 模式請填入 CLOUDFLARE_ACCOUNT_ID。")
         data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -123,12 +154,15 @@ class HttpModelClient:
             if is_zerotier_gateway(base):
                 # The VPN-only HTTP exception must never send credentials to a proxy.
                 handlers.insert(0, ProxyHandler({}))
-            with build_opener(*handlers).open(request, timeout=timeout or self.settings.timeout_seconds) as response:
+            with build_opener(*handlers).open(request, timeout=effective_timeout) as response:
                 body = json.load(response)
         except HTTPError as exc:
             # Do not echo request contents or a potentially sensitive server body.
             if exc.code == 400 and payload and ("response_format" in payload or "output_config" in payload):
                 raise ModelError("模型服務拒絕查詢計畫請求（HTTP 400）。請確認服務支援 JSON Schema，並檢查模型設定。") from None
+            if self.settings.provider == "cloudflare_workers":
+                raise ModelError(f"Cloudflare Workers AI 回傳 HTTP {exc.code}。" +
+                                 _workers_error_hint(exc)) from None
             if self.settings.provider == "cloudflare":
                 hints = {
                     401: "請確認 token 具有 Workers AI Read 權限及正確的帳戶範圍。",
@@ -152,10 +186,14 @@ class HttpModelClient:
             hint = "服務要求重新導向；為保護金鑰不會轉送，請取得正確入口。" if 300 <= exc.code < 400 else hints.get(exc.code, "請確認服務狀態與目前入口。")
             raise ModelError(f"模型服務回傳 HTTP {exc.code}。{hint}") from None
         except (TimeoutError, socket.timeout) as exc:
+            if self.settings.provider == "cloudflare_workers":
+                raise ModelError(_workers_timeout_message(effective_timeout, payload is None)) from None
             hint = connection_hint(exc, base) if is_zerotier_gateway(base) else ""
             raise ModelError("模型回應逾時，請稍後重試或聯絡負責人確認模型執行狀況。" + hint) from None
         except (URLError, OSError) as exc:
-            if self.settings.provider == "cloudflare":
+            if self.settings.provider == "cloudflare_workers" and isinstance(getattr(exc, "reason", None), (TimeoutError, socket.timeout)):
+                raise ModelError(_workers_timeout_message(effective_timeout, payload is None)) from None
+            if self.settings.provider in {"cloudflare", "cloudflare_workers"}:
                 raise ModelError("無法連線 Cloudflare，請確認網路與服務網址。") from None
             if isinstance(getattr(exc, "reason", None), (TimeoutError, socket.timeout)):
                 hint = connection_hint(exc, base) if is_zerotier_gateway(base) else ""
@@ -239,10 +277,22 @@ class OllamaClient(HttpModelClient):
 class CloudflareClaudeClient(HttpModelClient):
     """Account REST API with Cloudflare Unified Billing; Anthropic Messages wire format."""
 
+    def __init__(self, settings: Settings, *, api_key=None):
+        super().__init__(settings)
+        # CLI callers retain local-config fallback; web callers pass their session token.
+        self._api_key = (cloudflare_token() if api_key is None else api_key).strip()
+
+    def redact(self, value):
+        return redact_connection(value, self.settings.base_url, self._api_key)
+
     def _headers(self):
-        token = cloudflare_token()
+        token = self._api_key
         if not token:
-            raise ModelError("請於本機 secrets.toml 或環境變數設定 CLOUDFLARE_API_TOKEN。")
+            raise ModelError("請填入 Cloudflare API Token，或於本機 secrets.toml 或環境變數設定 CLOUDFLARE_API_TOKEN。")
+        if any(ord(char) < 33 or ord(char) > 126 for char in token):
+            raise ModelError("Cloudflare API Token 格式無效，請重新貼上金鑰。")
+        if token in unquote(self.settings.base_url):
+            raise ModelError("Cloudflare API Token 不可放在 URL 中，請只填入金鑰欄位。")
         headers = {"Authorization": f"Bearer {token}", "cf-aig-skip-cache": "true"}
         if self.settings.cloudflare_gateway_id:
             headers["cf-aig-gateway-id"] = self.settings.cloudflare_gateway_id
@@ -291,17 +341,77 @@ class CloudflareClaudeClient(HttpModelClient):
         if not isinstance(model, str):
             raise ModelError("Claude 回傳的模型名稱格式錯誤。")
         stop_reason = body.get("stop_reason")
-        return Completion(text="\n".join(texts), model=model, metadata={
+        return Completion(text=self.redact("\n".join(texts)), model=self.redact(model), metadata=self.redact({
             "response_id": body.get("id"),
             "usage": body.get("usage"),
             "finish_reason": "length" if stop_reason == "max_tokens" else stop_reason,
             "stop_reason": stop_reason,
             "seed_applied": False,
             "skip_cache": True,
-        })
+        }))
+
+
+class CloudflareWorkersClient(CloudflareClaudeClient):
+    """Direct Workers AI native REST; no AI Gateway or Unified Billing headers."""
+
+    def _headers(self):
+        headers = super()._headers()
+        return {"Authorization": headers["Authorization"]}
+
+    def complete(self, messages: list[dict[str, str]], *, response_schema: dict | None = None) -> Completion:
+        if not self.settings.model:
+            raise ModelError("請選擇 Workers AI 模型。")
+        payload = {"messages": messages, "temperature": self.settings.temperature, "stream": False,
+                   "options": {"rejectIfBusy": True}}
+        if self.settings.thinking != "default":
+            if self.settings.model == DEFAULT_WORKERS_MODEL:
+                payload["reasoning_effort"] = self.settings.thinking
+            else:
+                payload["chat_template_kwargs"] = {"enable_thinking": self.settings.thinking == "on"}
+        if self.settings.max_tokens is not None:
+            payload["max_completion_tokens"] = self.settings.max_tokens
+        if response_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "course_query_plan", "strict": True, "schema": response_schema},
+            }
+        body = self._request("/run/" + self.settings.model, payload, headers=self._headers())
+        if body.get("success") is False:
+            raise ModelError("Workers AI 請求失敗，請確認模型權限與免費額度。")
+        result = body.get("result", body)
+        if not isinstance(result, dict):
+            raise ModelError("Workers AI 未回傳預期的回答格式。")
+        reasoning = None
+        finish_reason = result.get("finish_reason")
+        if "choices" in result:
+            try:
+                choice = result["choices"][0]
+                text = choice["message"]["content"]
+                reasoning = choice["message"].get("reasoning_content", choice["message"].get("reasoning"))
+                finish_reason = choice.get("finish_reason")
+            except (KeyError, IndexError, TypeError):
+                raise ModelError("Workers AI 未回傳預期的回答格式。") from None
+        else:
+            text = result.get("response")
+            if isinstance(text, dict):
+                text = json.dumps(text, ensure_ascii=False)
+        if not isinstance(text, str) or not text.strip():
+            if finish_reason == "length":
+                raise ModelError("模型已耗盡輸出預算，但尚未產生可顯示的回答；請取消或提高自訂上限，並檢查模型上下文容量。")
+            raise ModelError("Workers AI 沒有回傳文字回答。")
+        model = result.get("model", self.settings.model)
+        if not isinstance(model, str):
+            raise ModelError("Workers AI 回傳的模型名稱格式錯誤。")
+        return Completion(text=self.redact(text), model=self.redact(model), metadata=self.redact({
+            "response_id": result.get("id"), "usage": result.get("usage"), "finish_reason": finish_reason,
+            "seed_applied": False,
+            "reasoning_characters": len(reasoning) if isinstance(reasoning, str) else None,
+        }))
 
 
 def create_model_client(settings: Settings, *, api_key=None):
+    if settings.provider == "cloudflare_workers":
+        return CloudflareWorkersClient(settings, api_key=api_key)
     if settings.provider == "cloudflare":
-        return CloudflareClaudeClient(settings)
+        return CloudflareClaudeClient(settings, api_key=api_key)
     return OllamaClient(settings, api_key=api_key)

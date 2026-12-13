@@ -1,4 +1,4 @@
-"""Remember remote UI connection fields with Windows per-user DPAPI encryption."""
+"""Remember model connection fields with Windows per-user DPAPI encryption."""
 import ctypes
 import json
 import os
@@ -11,6 +11,7 @@ CONNECTION_PATH = (
     Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     / "TronClassAssistant" / "remote-connection.dpapi"
 )
+CLOUDFLARE_CONNECTION_PATH = CONNECTION_PATH.with_name("cloudflare-connection.dpapi")
 
 
 class ConnectionStorageError(RuntimeError):
@@ -46,9 +47,9 @@ def _crypt(data: bytes, *, decrypt=False) -> bytes:
         kernel32.LocalFree(output.data)
 
 
-def load_connection() -> tuple[str, str] | None:
+def _load_connection(path, fields) -> tuple[str, str] | None:
     try:
-        encrypted = CONNECTION_PATH.read_bytes()
+        encrypted = path.read_bytes()
     except FileNotFoundError:
         return None
     except OSError:
@@ -56,34 +57,33 @@ def load_connection() -> tuple[str, str] | None:
     try:
         record = json.loads(_crypt(encrypted, decrypt=True).decode("utf-8"))
         if (not isinstance(record, dict) or record.get("version") != 1
-                or not isinstance(record.get("base_url"), str)
-                or not isinstance(record.get("api_key"), str)):
+                or any(not isinstance(record.get(field), str) for field in fields)):
             raise ValueError("Invalid connection record")
-        return record["base_url"], record["api_key"]
+        return tuple(record[field] for field in fields)
     except (OSError, ValueError, TypeError):
         raise ConnectionStorageError("無法讀取已記住的連線設定，請清除連線後重新輸入。") from None
 
 
-def save_connection(base_url: str, api_key: str) -> None:
-    if not isinstance(base_url, str) or not isinstance(api_key, str):
+def _save_connection(path, values) -> None:
+    if any(not isinstance(value, str) for value in values.values()):
         raise ConnectionStorageError("無法記住連線設定，請重新輸入。")
-    if not base_url and not api_key:
-        forget_connection()
+    if not any(values.values()):
+        _forget_connection(path)
         return
     temporary_path = None
     try:
-        payload = json.dumps({"version": 1, "base_url": base_url, "api_key": api_key},
+        payload = json.dumps({"version": 1, **values},
                              ensure_ascii=False).encode("utf-8")
         encrypted = _crypt(payload)
-        CONNECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         # An interrupted or concurrent save leaves a complete old or new record.
-        with tempfile.NamedTemporaryFile(dir=CONNECTION_PATH.parent, prefix="remote-connection-",
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.stem + "-",
                                          suffix=".tmp", delete=False) as destination:
             temporary_path = Path(destination.name)
             destination.write(encrypted)
             destination.flush()
             os.fsync(destination.fileno())
-        os.replace(temporary_path, CONNECTION_PATH)
+        os.replace(temporary_path, path)
     except (OSError, ValueError):
         raise ConnectionStorageError("無法記住連線設定，請確認本機使用者資料夾可寫入。") from None
     finally:
@@ -94,8 +94,32 @@ def save_connection(base_url: str, api_key: str) -> None:
                 pass  # Any leftover temporary file contains encrypted bytes only.
 
 
-def forget_connection() -> None:
+def _forget_connection(path) -> None:
     try:
-        CONNECTION_PATH.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
     except OSError:
         raise ConnectionStorageError("無法清除已記住的連線設定，請確認本機使用者資料夾可寫入。") from None
+
+
+def load_connection() -> tuple[str, str] | None:
+    return _load_connection(CONNECTION_PATH, ("base_url", "api_key"))
+
+
+def save_connection(base_url: str, api_key: str) -> None:
+    _save_connection(CONNECTION_PATH, {"base_url": base_url, "api_key": api_key})
+
+
+def forget_connection() -> None:
+    _forget_connection(CONNECTION_PATH)
+
+
+def load_cloudflare_connection() -> tuple[str, str] | None:
+    return _load_connection(CLOUDFLARE_CONNECTION_PATH, ("account_id", "api_token"))
+
+
+def save_cloudflare_connection(account_id: str, api_token: str) -> None:
+    _save_connection(CLOUDFLARE_CONNECTION_PATH, {"account_id": account_id, "api_token": api_token})
+
+
+def forget_cloudflare_connection() -> None:
+    _forget_connection(CLOUDFLARE_CONNECTION_PATH)

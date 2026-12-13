@@ -91,6 +91,39 @@ def test_http_failure_reports_actionable_error(model_server):
         OllamaClient(Settings(base_url=url, model="missing-model")).complete([])
 
 
+def test_cloudflare_explicit_session_tokens_override_config_and_redact_responses(model_server, monkeypatch):
+    import os
+    from tronclass.llm import create_model_client
+    url, state = model_server
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "fake-env-token")
+    settings = Settings(provider="cloudflare", base_url=url, model="anthropic/fixture")
+    first = create_model_client(settings, api_key="fake-session-a")
+    second = create_model_client(settings, api_key="fake-session-b")
+    for client, token in ((first, "fake-session-a"), (second, "fake-session-b")):
+        state["body"] = {"model": "anthropic/fixture", "content": [{"type": "text", "text": "answer " + token + " " + url}],
+                         "stop_reason": "end_turn", "usage": {"echo": token}}
+        result = client.complete([])
+        assert state["headers"][-1]["Authorization"] == "Bearer " + token
+        assert token not in repr(result) and url not in repr(result)
+        assert "[redacted]" in result.text
+    assert os.environ["CLOUDFLARE_API_TOKEN"] == "fake-env-token"
+    with pytest.raises(ModelError, match="[Tt]oken|CLOUDFLARE_API_TOKEN"):
+        create_model_client(settings, api_key="").complete([])
+    assert len(state["requests"]) == 2
+
+
+@pytest.mark.parametrize("token", ["bad\ntoken", "非ASCII", "fake-token"])
+def test_invalid_cloudflare_session_token_is_rejected_without_echo(model_server, token):
+    url, state = model_server
+    if token == "fake-token":
+        url += "/fake-token"
+    settings = Settings(provider="cloudflare", base_url=url, model="anthropic/fixture")
+    with pytest.raises(ModelError) as error:
+        CloudflareClaudeClient(settings, api_key=token).complete([])
+    assert token not in str(error.value)
+    assert not state["requests"]
+
+
 def test_cloudflare_messages_format_authentication_and_seed_not_sent(model_server, monkeypatch):
     url, state = model_server
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "fake-cloudflare-token")

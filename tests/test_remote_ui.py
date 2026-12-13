@@ -6,6 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from tests.test_llm import model_server
+from tests.test_connection_store import fake_protection
 from tronclass.config import ROOT
 from tronclass import config
 
@@ -198,6 +199,80 @@ def test_failed_recheck_does_not_show_old_success(model_server):
     assert app.session_state["ollama_models"] == []
     assert not any("模型服務已連線" in item.value for item in app.success)
     assert any("17 秒" in item.value for item in app.error)
+
+
+@pytest.mark.parametrize("configured_account", ["", "a" * 32])
+def test_cloudflare_account_input_builds_url_without_requiring_user_to_enter_one(model_server, monkeypatch, configured_account):
+    import tronclass.llm
+    url, state = model_server
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", configured_account)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "fake-cloudflare-key")
+    original_request = tronclass.llm.HttpModelClient._request
+
+    def local_request(self, path, payload=None, timeout=None, headers=None, base_url=None):
+        assert self.settings.cloudflare_account_id == "b" * 32
+        assert self.settings.base_url == "https://api.cloudflare.com/client/v4/accounts/" + "b" * 32 + "/ai/v1"
+        return original_request(self, path, payload, timeout, headers, base_url=url)
+
+    monkeypatch.setattr(tronclass.llm.HttpModelClient, "_request", local_request)
+    state["body"] = {"model": "anthropic/fixture", "content": [{"type": "text", "text": json.dumps({"calls": [], "reply": "Claude 測試回答"})}],
+                     "stop_reason": "end_turn"}
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
+    app.selectbox(key="model_provider").select("cloudflare").run()
+    assert not any(item.label == "模型服務網址" for item in app.text_input)
+    field = app.text_input(key="cloudflare_account_id")
+    assert not field.disabled
+    assert field.value == configured_account
+    field.set_value("b" * 32).run()
+    app.text_input(key="model_name_cloudflare").set_value("anthropic/fixture").run()
+    app.chat_input[0].set_value("test").run()
+    assert not app.exception and not app.error
+    assert app.session_state["messages"][-1]["content"] == "Claude 測試回答"
+    assert [path for path, _ in state["requests"]] == ["/v1/messages"]
+    assert state["requests"][0][1]["model"] == "anthropic/fixture"
+    assert state["headers"][0]["Authorization"] == "Bearer fake-cloudflare-key"
+
+
+def test_cloudflare_web_tokens_are_remembered_but_live_sessions_stay_isolated(model_server, monkeypatch, fake_protection):
+    import os
+    from pathlib import Path
+    import tronclass.llm
+    url, state = model_server
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a" * 32)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "fake-config-token")
+    original_request = tronclass.llm.HttpModelClient._request
+
+    def local_request(self, path, payload=None, timeout=None, headers=None, base_url=None):
+        return original_request(self, path, payload, timeout, headers, base_url=url)
+
+    monkeypatch.setattr(tronclass.llm.HttpModelClient, "_request", local_request)
+    apps = []
+    for token in ("fake-web-token-a", "fake-web-token-b"):
+        app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
+        app.selectbox(key="model_provider").select("cloudflare").run()
+        field = app.text_input(key="cloudflare_api_token")
+        assert field.value == ("fake-web-token-a" if apps else "")
+        assert field.proto.type == field.proto.PASSWORD
+        field.set_value(token).run()
+        widget(app, "button", "檢查憑證").click().run()
+        assert any("token 有效" in item.value for item in app.success)
+        state["body"] = {"model": "anthropic/fixture", "content": [{"type": "text", "text": json.dumps({"calls": [], "reply": "answer " + token})}],
+                         "stop_reason": "end_turn"}
+        app.chat_input[0].set_value("test").run()
+        assert not app.exception and not app.error
+        assert token not in json.dumps(app.session_state["records"])
+        assert token not in json.dumps(app.session_state["messages"])
+        apps.append(app)
+    assert [h["Authorization"] for h in state["headers"]] == [
+        "Bearer fake-web-token-a", "Bearer fake-web-token-a", "Bearer fake-web-token-b", "Bearer fake-web-token-b"]
+    assert apps[0].text_input(key="cloudflare_api_token").value == "fake-web-token-a"
+    saved = Path(os.environ["TRONCLASS_CONVERSATIONS_DB_PATH"]).read_bytes()
+    assert b"fake-web-token-a" not in saved and b"fake-web-token-b" not in saved
+    apps[0].text_input(key="cloudflare_api_token").set_value("").run()
+    widget(apps[0], "button", "檢查憑證").click().run()
+    assert state["headers"][-1]["Authorization"] == "Bearer fake-config-token"
+    assert os.environ["CLOUDFLARE_API_TOKEN"] == "fake-config-token"
+    assert not config.SECRETS_PATH.exists()
 
 
 def test_cloudflare_ui_check_and_chat_keep_original_adapter(model_server, monkeypatch):
