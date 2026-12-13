@@ -93,7 +93,7 @@ def test_whole_workflow_sends_allowed_tools_and_courses_in_the_schema(model_serv
     assert "response_format" not in answering
     assert "A04" in answering["messages"][0]["content"]
     assert result.answer == "依 A04，截止時間為 11/13 中午 12:00。"
-    assert result.metadata["model_calls"] == 2
+    assert result.metadata["model_calls"] == 4  # planner, reviewer, answerer, reviewer
 
 
 def test_rejected_schema_does_not_trigger_another_model_request(model_server):

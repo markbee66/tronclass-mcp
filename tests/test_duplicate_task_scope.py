@@ -31,15 +31,16 @@ def test_new_task_receipt_sets_focus_to_real_new_id_and_blocks_old_duplicate():
     old=repo.add_task('測試統計練習',120,2,None,'personal',[])
     creation={'tool':'add_personal_task','arguments':dict(title='測試統計練習',estimated_minutes=120,importance=2,
         deadline=None,source='personal',dependencies=[],course_id=None,goal_ids=[])}
-    created=create_backend(s,client=model([creation])).answer(AnswerRequest('請新增「測試統計練習」',s.student_id,s.reference_time))
+    created=create_backend(s,client=model([creation])).answer(AnswerRequest('請新增「測試統計練習」，預估120分鐘',s.student_id,s.reference_time))
     new=created.metadata['updates'][0]
     assert created.focus==focus(new) and new['task_id']!=old['task_id']
     before=repo.state()
     # The model even proposes switching focus to the old task. That alone is
-    # insufficient authority to redirect an ambiguous follow-up.
-    with pytest.raises(ModelError,match='同名'):
-        create_backend(s,client=model([progress(old['task_id'])],focus(old))).answer(AnswerRequest(
-            '請把「測試統計練習」更新為已投入30分鐘、剩餘90分鐘',s.student_id,s.reference_time,focus=created.focus))
+    # insufficient authority to redirect an ambiguous follow-up: ask, keep the focus.
+    asked=create_backend(s,client=model([progress(old['task_id'])],focus(old))).answer(AnswerRequest(
+        '請把「測試統計練習」更新為已投入30分鐘、剩餘90分鐘',s.student_id,s.reference_time,focus=created.focus))
+    assert asked.metadata['route']=='clarification' and '同名' in asked.answer and not asked.metadata['updates']
+    assert asked.focus==created.focus
     assert repo.state()==before
     result=create_backend(s,client=model([progress(new['task_id'])],focus(new))).answer(AnswerRequest(
         '請把「測試統計練習」更新為已投入30分鐘、剩餘90分鐘',s.student_id,s.reference_time,focus=created.focus))
@@ -55,8 +56,10 @@ def test_ambiguous_update_with_no_confirmed_focus_blocks_entire_batch():
     repo.add_task('同名',120,2,None,'personal',[])
     before=repo.state()
     actions=[{'tool':'add_availability','arguments':dict(start_at='2026-11-01T18:00:00+08:00',end_at='2026-11-01T19:00:00+08:00')},progress(first['task_id'])]
-    with pytest.raises(ModelError,match='同名'):
-        create_backend(s,client=model(actions,focus(first))).answer(AnswerRequest('請更新「同名」的進度並新增時段',s.student_id,s.reference_time))
+    asked=create_backend(s,client=model(actions,focus(first))).answer(AnswerRequest('請更新「同名」的進度並新增時段',s.student_id,s.reference_time))
+    assert asked.metadata['route']=='clarification' and '同名' in asked.answer
+    # Without an earlier focus, both same-name tasks are kept as unconfirmed candidates.
+    assert not asked.focus['confirmed'] and len(asked.focus['candidates'])==2
     assert repo.state()==before
 
 
@@ -74,9 +77,9 @@ def test_explicit_new_id_overrides_stale_focus_as_a_constraint_not_as_a_rewrite(
     old=repo.add_task('同名',120,2,None,'personal',[])
     new=repo.add_task('同名',120,2,None,'personal',[])
     before=repo.state()
-    with pytest.raises(ModelError,match='同名'):
-        create_backend(s,client=model([progress(old['task_id'])],focus(old))).answer(AnswerRequest(
-            f"請更新任務{new['task_id']}，已投入30分鐘、剩餘90分鐘",s.student_id,s.reference_time,focus=focus(old)))
+    asked=create_backend(s,client=model([progress(old['task_id'])],focus(old))).answer(AnswerRequest(
+        f"請更新任務{new['task_id']}，已投入30分鐘、剩餘90分鐘",s.student_id,s.reference_time,focus=focus(old)))
+    assert asked.metadata['route']=='clarification' and '同名' in asked.answer
     assert repo.state()==before
 
 
@@ -109,6 +112,6 @@ def test_saved_room_keeps_new_task_identity_after_restart_and_rejects_old_id(mon
     assert reopened.session_state['dialogue_focus']==focus(new)
     before=repo.state()
     reopened.chat_input[0].set_value('請把「同名測試」更新為已投入30分鐘、剩餘90分鐘').run()
-    assert any('同名' in error.value for error in reopened.error)
+    assert not reopened.error and '同名' in reopened.session_state['messages'][-1]['content']
     assert repo.state()==before
     assert reopened.session_state['dialogue_focus']==focus(new)

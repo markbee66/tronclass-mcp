@@ -8,12 +8,13 @@ import re
 import time
 import unicodedata
 
+from tronclass.agents import Progress
 from tronclass.config import Settings
 from tronclass.contracts import AnswerRequest, AnswerResult
-from tronclass.database import CourseRepository, serialize_snapshot
+from tronclass.database import CourseRepository, DataError, serialize_snapshot
 from tronclass.fingerprints import sha256
 from tronclass.export_privacy import connection_label
-from tronclass.llm import create_model_client
+from tronclass.llm import ModelError, create_model_client
 
 # Exact words only: "你好嗎", "你好像…" or "hi there" are not in this set, so
 # they and any mixed request reach the model. Extend only with tests.
@@ -78,7 +79,8 @@ class System1Assistant:
             "student_id": request.student_id,
         }
 
-    def answer(self, request: AnswerRequest) -> AnswerResult:
+    def answer(self, request: AnswerRequest, progress=None) -> AnswerResult:
+        """`progress` only observes the stages; the request sent to the model is unchanged."""
         started = time.perf_counter()
         if is_pure_greeting(request.question, request.history):
             total = time.perf_counter() - started
@@ -94,9 +96,19 @@ class System1Assistant:
                                "total_seconds": round(total, 4)},
                 },
             )
-        messages, hashes = self.build_messages(request)
-        prepared = time.perf_counter()
-        completion = self.client.complete(messages)
+        tracker = Progress(progress, started)
+        try:
+            tracker.start('context')
+            messages, hashes = self.build_messages(request)
+            tracker.done()
+            prepared = time.perf_counter()
+            tracker.start('answering')
+            completion = self.client.complete(messages)
+            tracker.done()
+        except Exception as exc:
+            # Model and data errors are written to be shown; other errors may carry local paths.
+            tracker.fail(str(exc) if isinstance(exc, (ModelError, DataError, ValueError)) else type(exc).__name__)
+            raise
         finished = time.perf_counter()
         return AnswerResult(
             answer=completion.text,

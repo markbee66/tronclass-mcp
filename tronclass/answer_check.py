@@ -1,0 +1,428 @@
+"""Program checks of a written answer against this turn's tool results: deadlines, grades, items not found.
+
+Literal checks only. A date or score is bound to an assignment or course named in the same sentence, or
+the nearest one before it in the same paragraph, then compared with this turn's sources. Anything that
+cannot be bound is left alone, never guessed. Findings go back to the answering model once; whatever
+still fails is blocked and replaced by the program's own rendering of the evidence.
+"""
+import ast
+import operator
+import re
+from datetime import datetime
+
+from tronclass.evidence import MENTION, assignment_short_name, compact, related_announcements
+from tronclass.write_request import (CLOCK, TIME, compact_map, date_statements, describe_date, normalize,
+                                     number_value)
+
+DEADLINE_CONTEXT = re.compile(r'截止|期限|到期|延到|延期|延後|改為|改成|改到|繳交|上傳|前交|交到|逾時|due|deadline', re.I)
+HISTORICAL = re.compile(r'原本|原訂|原先|原定|原來|原始|原欄位|舊|不是|更正前|先前|之前|已被|取代|而非')
+TOTAL_WORDS = re.compile(r'總成績|目前成績|目前得分|目前分數|累計|實得|已得|加權後|加權總|合計|總計|學期成績')
+GRADE_WORDS = re.compile(r'成績|分數|得分|配分|分項|貢獻|加權|實得|累計')
+HYPOTHETICAL = re.compile(r'若|如果|假設|假如|要達到|需要|至少|才能|滿分|及格')
+NOT_FOUND = re.compile(r'找不到|查無|沒有找到|未找到|不存在|並無|無此|無法確認|沒有.{0,8}(?:資料|紀錄|這項|此項)')
+SCORE = re.compile(r'(?P<n>\d+(?:\.\d+)?|[零〇一二兩三四五六七八九十百]{2,})\s*分(?![鐘項數配])')
+EXPRESSION = re.compile(r'((?:\d+(?:\.\d+)?\s*%?\s*[+\-×xX*÷/]\s*)+\d+(?:\.\d+)?\s*%?)\s*=\s*(\d+(?:\.\d+)?)')
+TOLERANCE = 0.05
+
+
+# ---------------------------------------------------------------- evidence
+
+def stored_moment(value):
+    """'2026-11-06 23:59' or an ISO time -> (year, month, day, (hour, minute))."""
+    moment = datetime.fromisoformat(str(value).replace(' ', 'T', 1))
+    return moment.year, moment.month, moment.day, (moment.hour, moment.minute)
+
+
+def notice_deadlines(content, short_name):
+    """Dates a notice gives as deadlines: clauses with deadline words (those naming the assignment when
+    any do); a clock time later in the same clause counts as that date's time."""
+    clauses = [clause for clause in re.split(r'[，。；;：\n]', content or '') if DEADLINE_CONTEXT.search(clause)]
+    named = [clause for clause in clauses if short_name and compact(short_name) in compact(clause)]
+    found = []
+    for clause in named or clauses:
+        text = normalize(clause)
+        statements = date_statements(text)
+        for stated, _, end in statements:
+            if stated[3] is None and len(statements) == 1 and (later := CLOCK.search(text, end)):
+                hour, minute = (int(part) for part in re.split(r'\s*:\s*', later.group(0)))
+                stated = (*stated[:3], (hour, minute))
+            found.append(stated)
+    return found
+
+
+def mentioned_dates(text):
+    return [stated for stated, _, _ in date_statements(normalize(text or ''))]
+
+
+def deadline_facts(assignment, announcements):
+    """Every deadline source of one assignment. The latest related notice that changes the schedule and
+    gives a date is in force; the original field and earlier notices are superseded where they differ."""
+    short = assignment_short_name(assignment['title'])
+    related = {item['announcement_id']: item for item in related_announcements(assignment, announcements)}
+    notices = [notice for notice in announcements if notice['announcement_id'] in related]
+    sources = []
+    if assignment.get('due'):
+        sources.append(dict(kind='field', id=assignment['assignment_id'], posted_at=None, title='原始作業欄位',
+                            dates=[stored_moment(assignment['due'])]))
+    for notice in sorted(notices, key=lambda item: (item['posted_at'], item['announcement_id'])):
+        dates = notice_deadlines(notice['content'], short)
+        if dates:
+            sources.append(dict(kind='notice', id=notice['announcement_id'], posted_at=notice['posted_at'],
+                                title=notice['title'], dates=dates,
+                                changes=related[notice['announcement_id']]['mentions_schedule_change']))
+    changing = [source for source in sources if source['kind'] == 'notice' and source['changes']]
+    effective = changing[-1] if changing else next((s for s in sources if s['kind'] == 'field'), None)
+    known = [stated for source in sources for stated in source['dates']]
+    known += [stored_moment(value) for value in (assignment.get('start_at'),) if value]
+    for notice in notices:
+        known += [stored_moment(notice['posted_at'])] + mentioned_dates(notice['content'])
+    return dict(assignment_id=assignment['assignment_id'], course_id=assignment['course_id'], title=assignment['title'],
+                short=short, sources=sources, effective=effective, known=known)
+
+
+def same_moment(stated, source):
+    """An answer's date agrees with a source date: month and day, plus the year and time when both have them."""
+    return (stated[1:3] == source[1:3] and (stated[0] is None or source[0] is None or stated[0] == source[0])
+            and (stated[3] is None or source[3] is None or stated[3] == source[3]))
+
+
+def numbers_in(value, found=None):
+    """Every number in a tool result, from numeric fields and from text."""
+    found = set() if found is None else found
+    if isinstance(value, bool):
+        return found
+    if isinstance(value, (int, float)):
+        found.add(round(float(value), 4))
+    elif isinstance(value, str):
+        found.update(round(float(text), 4) for text in re.findall(r'\d+(?:\.\d+)?', normalize(value)))
+    elif isinstance(value, dict):
+        for item in value.values():
+            numbers_in(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            numbers_in(item, found)
+    return found
+
+
+def grade_facts(tool_results, courses):
+    """Per course: earned points, published weight, final grade and each published item's arithmetic."""
+    names = {course['course_id']: course['name'] for course in courses}
+    grades = {}
+    for result in tool_results:
+        if result.get('tool') == 'grade_overview':
+            for record in result.get('records', []):
+                grades[record['course_id']] = dict(
+                    course_id=record['course_id'], name=record.get('name') or names.get(record['course_id']),
+                    earned_points=record['earned_points'], published_weight_percent=record['published_weight_percent'],
+                    final_grade=record.get('final_grade'),
+                    items=[dict(title=item['title'], score=item['score'], weight_percent=item.get('weight_percent'),
+                                calculation=item.get('calculation')) for item in record.get('items', [])],
+                    unpublished=[item['title'] for item in record.get('unpublished_items', [])])
+        elif result.get('tool') == 'student_grade_items':
+            for course_id in {row['course_id'] for row in result.get('records', [])} - grades.keys():
+                rows = [row for row in result['records'] if row['course_id'] == course_id]
+                known = [row for row in rows if row.get('score_published') and row.get('score') is not None
+                         and row.get('weight_percent') is not None]
+                grades[course_id] = dict(
+                    course_id=course_id, name=names.get(course_id),
+                    earned_points=round(sum(row['score'] * row['weight_percent'] / 100 for row in known), 6),
+                    published_weight_percent=round(sum(row['weight_percent'] for row in known), 6), final_grade=None,
+                    items=[dict(title=row['title'], score=row['score'], weight_percent=row['weight_percent'],
+                                calculation=f'{row["score"]:g} × {row["weight_percent"]:g}% = '
+                                            f'{round(row["score"] * row["weight_percent"] / 100, 6):g}') for row in known],
+                    unpublished=[row['title'] for row in rows if row not in known])
+    return grades
+
+
+def evidence_facts(tool_results, courses=(), entities=()):
+    """What the answer checks compare with: deadline sources, grade totals and every number in the results."""
+    assignments, announcements = {}, {}
+    for result in tool_results:
+        records = result.get('records', [])
+        if result.get('tool') in {'assignments', 'course_work'}:
+            for row in records:
+                assignments[row['assignment_id']] = row
+                for notice in row.get('announcements', []):
+                    announcements[notice['announcement_id']] = notice
+        if result.get('tool') == 'announcements':
+            announcements.update((row['announcement_id'], row) for row in records)
+        for notice in result.get('official_announcements', []):
+            announcements[notice['announcement_id']] = notice
+    # Without the assignment records, notices can still be checked for assignments the student can see.
+    for entity in entities:
+        if entity['type'] == 'assignment' and entity['entity_id'] not in assignments and announcements:
+            assignments[entity['entity_id']] = dict(assignment_id=entity['entity_id'], course_id=entity['course_id'],
+                                                    title=entity['title'])
+    notices = list(announcements.values())
+    deadlines = {key: deadline_facts(row, notices) for key, row in assignments.items()}
+    return dict(deadlines={key: facts for key, facts in deadlines.items() if facts['sources']},
+                assignments=deadlines, grades=grade_facts(tool_results, courses),
+                numbers=numbers_in([result for result in tool_results]),
+                course_names={course['course_id']: course['name'] for course in courses})
+
+
+# ---------------------------------------------------------------- answer text
+
+def sentences(answer):
+    """(paragraph index, sentence) in order; table rows and list items are their own sentences."""
+    for number, paragraph in enumerate(re.split(r'\n\s*\n', answer or '')):
+        for line in paragraph.split('\n'):
+            for sentence in re.split(r'(?<=[。；;！!？?])', line):
+                if sentence.strip():
+                    yield number, sentence
+
+
+def safe_value(expression):
+    operations = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+    def value(node):
+        if isinstance(node, ast.Expression):
+            return value(node.body)
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in operations:
+            return operations[type(node.op)](value(node.left), value(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -value(node.operand)
+        raise ValueError
+    try:
+        return value(ast.parse(expression, mode='eval'))
+    except (ValueError, SyntaxError, ZeroDivisionError):
+        return None
+
+
+def verified_results(text):
+    """Results of arithmetic the answer writes out ("100 × 20% = 20", "20 + 7.5 = 27.5") that check out."""
+    text = re.sub(r'(\d)\s*分(?=\s*[+\-×xX*÷/=])', r'\1', text)
+    results = set()
+    for match in EXPRESSION.finditer(text):
+        expression = re.sub(r'[×xX]', '*', match.group(1)).replace('÷', '/')
+        expression = re.sub(r'(\d+(?:\.\d+)?)\s*%', r'(\1/100)', expression)
+        value = safe_value(expression)
+        if value is not None and abs(value - float(match.group(2))) <= TOLERANCE:
+            results.add(round(float(match.group(2)), 4))
+    return results
+
+
+def close(value, allowed):
+    return any(abs(value - float(other)) <= TOLERANCE for other in allowed if other is not None)
+
+
+def name_positions(sentence, names):
+    """[(position, key)] where a compact name occurs in the sentence."""
+    text, index = compact_map(normalize(sentence))
+    found = []
+    for key, name in names:
+        if name:
+            found += [(index[start], key) for start in _occurrences(text, name)]
+    return sorted(found)
+
+
+def _occurrences(text, needle):
+    start = text.find(needle)
+    while start >= 0:
+        yield start
+        start = text.find(needle, start + 1)
+
+
+def check_answer(answer, facts, unmatched=()):
+    """Findings for one written answer; an empty list means nothing contradicted the evidence."""
+    findings = []
+    assignments = facts['assignments']
+    aliases = [(key, compact(item['short'])) for key, item in assignments.items()]
+    aliases += [(key, compact(item['title'])) for key, item in assignments.items()]
+    course_aliases = [(key, compact(name)) for key, name in facts['course_names'].items()]
+    grades = facts['grades']
+    missing = [(item['mention'], compact(MENTION.search(item['mention']).group(0)))
+               for item in unmatched if MENTION.search(item['mention'])]
+    context_assignments, context_course, paragraph = [], None, None
+    for number, sentence in sentences(answer):
+        if number != paragraph:
+            context_assignments, context_course, paragraph = [], None, number
+        text = normalize(sentence)
+        courses_here = [key for _, key in name_positions(sentence, course_aliases)]
+        if courses_here:
+            context_course = courses_here[-1]
+        scope = set(courses_here) or ({context_course} if context_course else set())
+        mentions = []
+        for position, key in name_positions(sentence, aliases):
+            if mentions and mentions[-1][0] == position:
+                mentions[-1][1].add(key)
+            else:
+                mentions.append((position, {key}))
+        mentions = [(position, {key for key in keys if assignments[key]['course_id'] in scope} or keys)
+                    for position, keys in mentions]
+        # A missing item is a mention too: dates after it belong to it (reported below), not to the
+        # assignment named before it.
+        mentions = sorted(mentions + [(position, set()) for position, _ in name_positions(sentence, missing)],
+                          key=lambda mention: mention[0])
+        dates = date_statements(text)
+        findings += deadline_findings(text, dates, mentions, context_assignments, facts)
+        if mentions:
+            context_assignments = sorted(mentions[-1][1])
+        findings += grade_findings(text, courses_here or ([context_course] if context_course else []), facts)
+        for mention, phrase in missing:
+            if phrase and phrase in compact(text) and not NOT_FOUND.search(text) and (
+                    dates or SCORE.search(text)):
+                findings.append(dict(code='claim_about_missing', entity=mention,
+                                     detail=f'回答替可見資料中找不到的「{mention}」寫了日期或分數：「{sentence.strip()[:60]}」。'))
+    seen, unique = set(), []
+    for finding in findings:
+        key = (finding['code'], finding.get('entity'), finding.get('stated'))
+        if key not in seen:
+            seen.add(key)
+            unique.append(dict(finding, source='program', revisable=True))
+    return unique
+
+
+def deadline_findings(text, dates, mentions, inherited, facts):
+    bound = []
+    for stated, start, _ in dates:
+        before = [keys for position, keys in mentions if position < start]
+        after = [keys for position, keys in mentions if position >= start]
+        candidates = sorted(before[-1] if before else after[0] if after else inherited)
+        bound.append((stated, start, [facts['deadlines'][key] for key in candidates if key in facts['deadlines']]))
+
+    def in_force(stated, item):
+        return item['effective'] and any(same_moment(stated, date) for date in item['effective']['dates'])
+    # A sentence that also gives the deadline in force is telling the history of the change.
+    current = {item['assignment_id'] for stated, _, items in bound for item in items if in_force(stated, item)}
+    findings = []
+    for stated, start, items in bound:
+        if not items or HISTORICAL.search(text[max(0, start - 8):start]) or any(in_force(stated, item) for item in items):
+            continue
+        if any(item['assignment_id'] in current for item in items):
+            continue
+        superseded = [(item, source) for item in items for source in item['sources']
+                      if source is not item['effective'] and any(same_moment(stated, date) for date in source['dates'])]
+        if superseded:
+            item, source = superseded[0]
+            findings.append(dict(code='outdated_deadline', entity=item['assignment_id'], stated=describe_date(stated),
+                                 detail=f'「{item["title"]}」寫成 {describe_date(stated)}，這是{source_label(source)}的期限，'
+                                        f'已被更正；有效期限為 {effective_text(item)}。'))
+        elif DEADLINE_CONTEXT.search(text) and not any(
+                same_moment(stated, known) for item in items for known in item['known']):
+            item = items[0]
+            findings.append(dict(code='unsupported_deadline', entity=item['assignment_id'], stated=describe_date(stated),
+                                 detail=f'「{item["title"]}」寫成 {describe_date(stated)}，本輪資料沒有這個期限；'
+                                        f'有效期限為 {effective_text(item)}。'))
+    return findings
+
+
+def grade_findings(text, courses_here, facts):
+    grades = facts['grades']
+    if not grades or HYPOTHETICAL.search(text) or not (GRADE_WORDS.search(text) or TOTAL_WORDS.search(text)
+                                                         or any(key in grades for key in courses_here)):
+        return []
+    blanked = TIME.sub(lambda m: ' ' * len(m.group(0)), text)
+    bound = [grades[key] for key in courses_here if key in grades] or (
+        list(grades.values()) if len(grades) == 1 else [])
+    totals = [value for record in (bound or grades.values())
+              for value in (record['earned_points'], record['final_grade']) if value is not None]
+    supported = facts['numbers'] | verified_results(blanked)
+    findings, claimed = [], set()
+    for word in TOTAL_WORDS.finditer(blanked):
+        score = SCORE.search(blanked, word.end(), word.end() + 16)
+        if score is None:
+            continue
+        value = number_value(score.group('n'))
+        claimed.add(score.start())
+        if not close(value, totals):
+            record = bound[0] if len(bound) == 1 else None
+            expected = (f'{record["name"]}依已公布分項實得 {record["earned_points"]:g} 分'
+                        f'（已公布配分 {record["published_weight_percent"]:g}%）') if record else '本輪成績資料中的實得分數'
+            findings.append(dict(code='grade_mismatch', entity=record['course_id'] if record else None,
+                                 stated=f'{value:g}', detail=f'回答寫「{word.group(0)} {value:g} 分」，但{expected}。'))
+    for score in SCORE.finditer(blanked):
+        if score.start() in claimed:
+            continue
+        value = number_value(score.group('n'))
+        if not close(value, supported):
+            record = bound[0] if len(bound) == 1 else None
+            findings.append(dict(code='unsupported_number', entity=record['course_id'] if record else None,
+                                 stated=f'{value:g}', detail=f'回答寫了 {value:g} 分，本輪成績資料與回答中的計算都沒有這個數值。'))
+    return findings
+
+
+def source_label(source):
+    if source is None:
+        return '無有效來源'
+    if source['kind'] == 'field':
+        return '原始作業欄位'
+    return f'{source["id"]}「{source["title"]}」（{source["posted_at"]} 發布）'
+
+
+def effective_text(item):
+    source = item['effective']
+    if source is None:
+        return '無法確認'
+    return '、'.join(describe_date(date) for date in source['dates']) + f'（依{source_label(source)}）'
+
+
+def reply_findings(reply, entities):
+    """A direct reply without any query that still states a course deadline or a score."""
+    names = [compact(entity['title']) for entity in entities if entity['type'] == 'course']
+    names += [compact(assignment_short_name(entity['title'])) for entity in entities if entity['type'] == 'assignment']
+    text = normalize(reply or '')
+    if not any(name and name in compact(text) for name in names):
+        return []
+    dated = any(DEADLINE_CONTEXT.search(sentence) and date_statements(normalize(sentence))
+                for _, sentence in sentences(reply))
+    scored = bool(GRADE_WORDS.search(text) and SCORE.search(TIME.sub(' ', text)))
+    if not (dated or scored):
+        return []
+    return [dict(code='unsupported_reply', source='program', revisable=True,
+                 detail='直接回覆寫了課程期限或分數，但本輪沒有查詢任何課程資料；課程事實必須先用工具查詢，'
+                        '請改為提出查詢（calls），reply 留空。')]
+
+
+# ---------------------------------------------------------------- program answers
+
+def blocked_answer(findings, facts):
+    """The checked answer is withheld; show what failed and what this turn's records say instead."""
+    lines = ['模型回答與本輪查詢資料不一致，已攔截，未顯示該回答。', '', '**不一致之處**', '']
+    lines += [f'- {finding["detail"]}' for finding in findings]
+    deadlines = sorted({finding['entity'] for finding in findings
+                        if finding['code'] in {'outdated_deadline', 'unsupported_deadline'} and finding.get('entity')})
+    grades = sorted({finding['entity'] for finding in findings
+                     if finding['code'] in {'grade_mismatch', 'unsupported_number'} and finding.get('entity')})
+    facts_lines = []
+    for key in deadlines:
+        item = facts['deadlines'][key]
+        course = facts['course_names'].get(item['course_id'], item['course_id'])
+        replaced = [f'{source_label(source)} {"、".join(describe_date(date) for date in source["dates"])}'
+                    for source in item['sources'] if source is not item['effective']]
+        facts_lines.append(f'- {course}「{item["title"]}」：有效期限 {effective_text(item)}'
+                           + (f'；已被取代：{"；".join(replaced)}' if replaced else '') + '。')
+    for key in grades:
+        record = facts['grades'][key]
+        facts_lines.append(f'- {record["name"]}：已公布分項實得 {record["earned_points"]:g} 分，'
+                           f'已公布配分 {record["published_weight_percent"]:g}%'
+                           + (f'，總成績 {record["final_grade"]:g}' if record['final_grade'] is not None else '，總成績尚未公布') + '。')
+        facts_lines += [f'  - {item["title"]}：{item["calculation"] or item["score"]}' for item in record['items']]
+        if record['unpublished']:
+            facts_lines.append(f'  - 未公布：{"、".join(record["unpublished"])}（不當作零分）')
+    if facts_lines:
+        lines += ['', '**依本輪資料**', '', *facts_lines]
+    lines += ['', '其餘內容無法確認。完整查詢結果保留在來源與工具紀錄，可重新提問。']
+    return '\n'.join(lines)
+
+
+def insufficient_answer(unmatched, entities, evidence):
+    """No answering model: the named item is not in the visible data, or every query came back empty."""
+    lines = []
+    for item in unmatched:
+        lines.append(f'可見資料中找不到「{item["mention"]}」，因此不推定它的日期、成績或內容。')
+        if item.get('course_id'):
+            course = next((entity['title'] for entity in entities
+                           if entity['type'] == 'course' and entity['course_id'] == item['course_id']), item['course_id'])
+            titles = [entity['title'] for entity in entities
+                      if entity['type'] == 'assignment' and entity['course_id'] == item['course_id']]
+            if titles:
+                lines.append(f'{course}目前可見的作業：{"、".join(titles)}。')
+    empty = [call for call in evidence['calls'] if call['status'] == 'empty']
+    if empty and not unmatched:
+        lines += [f'本輪 {call["tool"]}（{call["course_id"] or "全部範圍"}）回傳 0 筆紀錄。' for call in empty]
+        lines.append('可見資料中沒有相關紀錄，因此不作推定。')
+    lines.append('請確認名稱或範圍後再問一次。本輪未呼叫回答模型，也未修改資料。')
+    return '\n\n'.join(lines)

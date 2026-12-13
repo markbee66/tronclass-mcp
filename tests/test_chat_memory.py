@@ -19,7 +19,7 @@ def test_rooms_survive_settings_planner_and_new_page_with_separate_histories(mon
     requests = []
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             requests.append(request)
             return AnswerResult("回答 " + request.question, "fixture", 0.01, "d", "p",
                                 focus=FOCUS if request.question == "作業二" or request.focus else {})
@@ -120,7 +120,7 @@ def test_failed_save_can_be_retried_without_another_model_request(monkeypatch):
     original = ConversationRepository.append
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             calls.append(request)
             return AnswerResult("仍可保存的回答", "fixture", .01, "d", "p")
 
@@ -149,7 +149,7 @@ def test_deleting_a_room_during_answer_does_not_hide_the_unsaved_answer(monkeypa
     deleted = []
 
     class Backend:
-        def answer(self, request):
+        def answer(self, request, progress=None):
             repo = ConversationRepository(Path(os.environ["TRONCLASS_CONVERSATIONS_DB_PATH"]),
                                           source_identity(Settings().db_path), request.student_id)
             old = repo.list_rooms()[0]

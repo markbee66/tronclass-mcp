@@ -55,7 +55,29 @@ def scheduled_reason(item, lang):
     return ' '.join(parts)
 
 
-def plan_view(plan, *, lang='zh', show_identifiers=False, names=None):
+def capacity_risk(entry, lang):
+    """Time risk from the capacity check (same rules as the workload analysis).
+    Waiting, blocked or missing estimates already appear as the unscheduled reason."""
+    issues = (entry or {}).get('issues', [])
+    parts = [tr('已逾期。', lang)] if 'overdue' in issues else []
+    if {'insufficient_time', 'no_availability'} & set(issues):
+        parts.append(tr('截止前已登錄時間不足，缺 {minutes} 分鐘（含較早截止與前置的工作）。', lang,
+                        minutes=entry['shortfall_minutes']))
+    return parts
+
+
+def legend(lang):
+    """Which columns are predictions, saved values or analysis; the same table in chat and the planner tab."""
+    rows = (('預計時段、預計投入、假設執行後剩餘', '預測', '本次排程的安排，尚未保存為實際進度。'),
+            ('已記錄投入、已保存剩餘估計、已保存剩餘工時、狀態、剩餘工作說明、截止', '已保存資料', '排程時待辦保存的值；排程不會修改。'),
+            ('風險', '分析', '預計結束是否晚於截止，以及截止前已登錄時間是否足夠；後者與工作負擔分析同一規則，含較早截止與前置的工作。'),
+            ('排序依據、未安排原因', '排程規則', '排程工具依截止時間、前置任務、重要性與學習目標給出的理由。'))
+    return [{tr('欄位', lang): tr(fields, lang), tr('性質', lang): tr(kind, lang), tr('說明', lang): tr(text, lang)}
+            for fields, kind, text in rows]
+
+
+def plan_view(plan, *, lang='zh', show_identifiers=False, names=None, recalled=None):
+    """`recalled` is the answer number when an earlier, saved plan is shown again."""
     if 'recorded_progress' not in plan:
         raise ModelError('本機排程工具尚未載入新版進度與時段證據，請重啟應用程式後重送；本輪未修改實際進度。')
     # The plan's own display names are Chinese; the interface passes labels in its language.
@@ -71,11 +93,25 @@ def plan_view(plan, *, lang='zh', show_identifiers=False, names=None):
         footnote=tr('「假設執行後剩餘」是預測，尚未保存為實際進度。投入 0 分鐘只表示未記錄投入，'
                     '不能據此推論從未開始或沒有完成工作；完成狀態另列於表中。', lang),
         basis=tr('依據：本輪排程工具回傳的時段、任務、工時、狀態、排序原因與可用時間；完整識別碼可在來源與工具紀錄查看。', lang),
+        progress_title=tr('目前已保存的實際進度', lang),
+        legend=legend(lang), legend_title=tr('欄位說明', lang), warnings_title=tr('風險提醒', lang),
+        unscheduled_title=tr('未安排的任務', lang),
+        empty_scheduled=tr('本次沒有可排入的任務。', lang), empty_unscheduled=tr('沒有未安排的待辦。', lang),
     )
+    # Plans saved before the capacity check existed simply show no capacity risk.
+    capacity = plan.get('capacity') or {}
+    if recalled is not None:
+        view.update(
+            notice=tr('引用第 {number} 則回答的原排程，未重新排程、未修改資料。表中工時與進度是當時保存的值，之後可能已更新。',
+                      lang, number=recalled),
+            basis=tr('依據：第 {number} 則回答保存的排程工具紀錄；完整內容可在該則回答的來源與工具紀錄查看。',
+                     lang, number=recalled),
+            progress_title=tr('當時保存的實際進度', lang))
     for item in plan['scheduled']:
         task = identity(item, names, show_identifiers, lang)
         risk = ' '.join([*([tr('預計結束晚於截止時間。', lang)] if item['late'] else []),
-                         *([tr('截止當天仍有未排完工時，存在逾期風險。', lang)] if item['deadline_at_risk'] else [])])
+                         *([tr('截止當天仍有未排完工時，存在逾期風險。', lang)] if item['deadline_at_risk'] else []),
+                         *capacity_risk(capacity.get(item['task_id']), lang)])
         if risk:
             view['warnings'].append(tr('{task}：{risk}', lang, task=task, risk=risk))
         dependencies = ', '.join(cell(key if show_identifiers else names.get(key, tr('未能辨識的前置任務', lang)), lang)
@@ -102,11 +138,16 @@ def plan_view(plan, *, lang='zh', show_identifiers=False, names=None):
             if future['status'] == 'insufficient_registered_time':
                 reason += ' ' + tr('若留待之後處理，已登錄時段不足。', lang)
             reason += ' ' + tr('尚未驗證其他任務共用時段及前置工作，不能保證截止前可完成。', lang)
+        task = identity(item, names, show_identifiers, lang)
+        risk = ' '.join(capacity_risk(capacity.get(item['task_id']), lang))
+        if risk:
+            view['warnings'].append(tr('{task}：{risk}', lang, task=task, risk=risk))
         view['unscheduled'].append({
-            tr('任務', lang): identity(item, names, show_identifiers, lang),
+            tr('任務', lang): task,
             tr('已保存剩餘工時', lang): minutes(item['remaining_minutes'], lang),
             tr('截止', lang): timestamp(item['deadline'], lang),
             tr('未安排原因', lang): reason,
+            tr('風險', lang): risk or tr('無', lang),
         })
     for item in plan['recorded_progress']:
         view['progress'].append({
@@ -125,15 +166,18 @@ def markdown_table(rows):
             *('| ' + ' | '.join(str(row[key]) for key in header) + ' |' for row in rows)]
 
 
-def render_plan(plan, *, show_identifiers=False, lang='zh'):
-    view = plan_view(plan, lang=lang, show_identifiers=show_identifiers)
+def render_plan(plan, *, show_identifiers=False, lang='zh', recalled=None):
+    view = plan_view(plan, lang=lang, show_identifiers=show_identifiers, recalled=recalled)
     lines = [f'**{view["title"]}**', '', view['notice'], '', view['totals'], '']
-    lines += markdown_table(view['scheduled']) if view['scheduled'] else [tr('本次沒有可排入的任務。', lang)]
-    lines += ['', f'**{tr("未安排的任務", lang)}**', '']
-    lines += markdown_table(view['unscheduled']) if view['unscheduled'] else [tr('沒有未安排的待辦。', lang)]
-    lines += ['', f'**{tr("目前已保存的實際進度", lang)}**', '']
+    if view['warnings']:
+        lines += [f'**{view["warnings_title"]}**', '', *(f'- {text}' for text in view['warnings']), '']
+    lines += markdown_table(view['scheduled']) if view['scheduled'] else [view['empty_scheduled']]
+    lines += ['', f'**{view["unscheduled_title"]}**', '']
+    lines += markdown_table(view['unscheduled']) if view['unscheduled'] else [view['empty_unscheduled']]
+    lines += ['', f'**{view["progress_title"]}**', '']
     lines += markdown_table(view['progress'] or [{
         tr('任務', lang): tr('無已登錄任務', lang), tr('已記錄投入', lang): '—', tr('已保存剩餘估計', lang): '—',
         tr('狀態', lang): '—', tr('剩餘工作說明', lang): '—'}])
+    lines += ['', f'**{view["legend_title"]}**', '', *markdown_table(view['legend'])]
     lines += ['', view['footnote'], '', view['basis']]
     return '\n'.join(lines)

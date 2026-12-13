@@ -13,10 +13,17 @@ never used by the app and the public gateway does not expose that route.
 
 Scenarios run in order and share the course-data prefix, so later requests may
 reuse Ollama's prompt cache while the model stays loaded. Compare like with like.
+
+--tools calls no model. It times the assistant's read-only MCP calls (the
+preparation set and a cross-course query set) run one after another versus
+concurrently on one connection, checks that both give identical results, and
+prints the decision rule: concurrency only if the median saving is >= 50 ms.
 """
 
 import argparse
+import asyncio
 import json
+import statistics
 import sys
 import time
 from dataclasses import replace
@@ -28,7 +35,48 @@ from tronclass.contracts import AnswerRequest
 from tronclass.database import DataError
 from tronclass.factory import create_backend
 from tronclass.llm import ModelError, NoRedirect
+from tronclass.mcp_bridge import McpGateway
 from tronclass.system1 import is_pure_greeting
+
+TOOL_SETS = {
+    "preparation": [("courses", {"course_id": None}), ("assignments", {"course_id": None}),
+                    ("personal_tasks", {"course_id": None})],
+    "cross_course": [("grade_overview", {"course_id": None}), ("assignments", {"course_id": None}),
+                     ("announcements", {"course_id": None}),
+                     ("task_plan", {"course_id": None, "date": None, "time_budget_minutes": 120})],
+}
+MIN_SAVING_MS = 50
+
+
+async def run_calls(gateway, calls, concurrent):
+    """Read-only calls only; writes always stay sequential."""
+    if concurrent:
+        return list(await asyncio.gather(*(gateway.call(tool, arguments) for tool, arguments in calls)))
+    return [await gateway.call(tool, arguments) for tool, arguments in calls]
+
+
+def measure_tools(settings, repeat):
+    async def run():
+        rows = []
+        async with McpGateway(settings) as gateway:
+            for name, calls in TOOL_SETS.items():
+                reference = await run_calls(gateway, calls, False)  # warm-up, and the result to compare with
+                seconds, identical = {"sequential": [], "concurrent": []}, True
+                for _ in range(repeat):
+                    for mode in ("sequential", "concurrent"):  # alternate so drift affects both alike
+                        started = time.perf_counter()
+                        results = await run_calls(gateway, calls, mode == "concurrent")
+                        seconds[mode].append(time.perf_counter() - started)
+                        identical = identical and results == reference
+                medians = {mode: statistics.median(values) for mode, values in seconds.items()}
+                saving = round((medians["sequential"] - medians["concurrent"]) * 1000, 1)
+                rows.append({"set": name, "calls": len(calls), "runs": repeat, "transport": gateway.transport,
+                             "sequential_median_ms": round(medians["sequential"] * 1000, 1),
+                             "concurrent_median_ms": round(medians["concurrent"] * 1000, 1),
+                             "saving_ms": saving, "identical": identical,
+                             "decision": "concurrent" if identical and saving >= MIN_SAVING_MS else "sequential"})
+        return rows
+    return asyncio.run(run())
 
 SCENARIOS = {
     "greeting": ("你好", []),
@@ -116,10 +164,19 @@ def main(argv=None):
     parser.add_argument("--scenarios", nargs="+", choices=list(SCENARIOS), default=list(SCENARIOS))
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--native", action="store_true", help="本機診斷：另以原生 /api/chat 讀取各階段耗時")
+    parser.add_argument("--tools", action="store_true", help="不呼叫模型：比較唯讀查詢依序與併發執行的耗時與結果")
     args = parser.parse_args(argv)
     if args.repeat < 1:
         parser.error("--repeat 必須大於零。")
     sys.stdout.reconfigure(encoding="utf-8")
+    if args.tools:
+        try:
+            rows = measure_tools(Settings.from_env(), args.repeat)
+        except (ModelError, DataError, ValueError, OSError) as exc:
+            parser.exit(2, f"設定或執行錯誤：{exc if isinstance(exc, ModelError) else type(exc).__name__}\n")
+        for row in rows:
+            print(json.dumps(row, ensure_ascii=False), flush=True)
+        return 0
     try:
         base = Settings.from_env()
         if not base.model:

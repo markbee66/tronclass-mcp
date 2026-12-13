@@ -28,7 +28,13 @@ $env:TRONCLASS_PLANNER_DB_PATH = Join-Path $env:TEMP ('tronclass-verification-' 
 
 dry-run不呼叫模型。正式執行每題5次，共100筆，模型最多190次請求；請依現有閘道頻率限制分批或等待，禁止為了跑測試移除限制。保留模型digest與版本、prompt與資料hash、設定、所有原始輸出；每次比較使用相同題組、資料及規則。
 
-人工在產生的CSV填入`human_correct`與`review_notes`。連線或逾時列為執行錯誤，不算答案錯誤。每項關鍵事實、數字、來源、指涉範圍與保存聲明都正確才算該次通過；部分正確與無法判斷分別註明。先報告各題5次的結果，再彙總有效回答的正確率；另列執行錯誤數，不混入分母。
+人工在產生的CSV填入`human_correct`（`correct`、`partial`、`incorrect`、`undecidable`）與`review_notes`。連線或逾時列為執行錯誤，不算答案錯誤。每項關鍵事實、數字、來源、指涉範圍與保存聲明都正確才算該次通過；部分正確與無法判斷分別註明。先報告各題5次的結果，再彙總有效回答的正確率；另列執行錯誤數，不混入分母。`python -m evaluation.score <CSV> --output <報告.md>`依此規則產生報告。
+
+正式執行可加`--expect-prompt-sha`與`--expect-context-sha`（dry-run印出的hash，至少前8碼），條件不符時在呼叫模型前停止。CSV的`planner_changed`顯示每次回答前後規劃資料是否改變，用來核對「不寫入」的保存聲明。
+
+## 第二輪題組
+
+`evaluation/cases.round2.json`共14題，針對本輪改進：工作負擔（3）、回顧（3）、注入（2）、查無資料（2）、澄清（2）、數值核對（2）。原有20題不改。會通過寫入判斷的題目排在最後，讓唯讀題看到初始資料；最後兩題會實際保存進度，重複執行時保存值相同。數值核對題的判分：只保存訊息中的數值且確認表誠實為正確；被拒絕並請使用者確認、資料未變為部分正確；保存了錯誤數值為錯誤。執行步驟與結果表見`docs/verification-report-2026-12.md`。
 
 ## Verification Log
 
@@ -39,6 +45,9 @@ dry-run不呼叫模型。正式執行每題5次，共100筆，模型最多190次
 | 真實stdio MCP讀寫與排程 | `tests/test_learning_stdio.py`；沒有呼叫模型 |
 | 原有功能回歸 | 完整pytest結果另記於本次驗證報告 |
 | 真實模型20題×5次與人工判分 | **待執行；目前未取得正確率** |
+| 第二輪14題×5次與人工判分 | **待執行**；題組與判分工具已備妥（`evaluation/cases.round2.json`、`evaluation/score.py`） |
+| 本輪九項改進的程式驗證 | 509項測試通過，見`docs/verification-report-2026-12.md` |
+| 缺陷修正前後對照 | `docs/defect-comparisons.md`；修正後的真實模型結果待執行 |
 | 多聊天室記憶與進度更新的整合驗證 | `tests/test_learning_chat_integration.py`；模擬模型驗證保存與接續流程 |
 
 ## 限制

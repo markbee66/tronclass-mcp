@@ -2,9 +2,10 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date as calendar_date, datetime, time, timedelta
+from datetime import date as calendar_date, datetime, time, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ PLANNING_TOOLS = {
     "availability": "目前學生的可用時段，可依日期篩選",
     "learning_goals": "目前學生保存的學習目標、優先程度及關聯課程",
     "task_plan": "根據剩餘工時、可用時段、截止時間、學習目標及前置任務產生預計安排，允許先做部分工作；不代表實際完成",
+    "workload_overview": "依分析截止日彙整範圍內剩餘工時、連同前置任務共需工時、已登錄可用時間、時間缺口、等待中與缺工時任務，逐項列出無法如期完成或安排的原因；是截止前容量檢查，不是排程",
     "course_work": "課程作業與目前學生繳交狀態、官方公告及已登錄待辦的對應，匯入前核對最新期限與繳交方式",
     "grade_overview": "依已公布分項配分計算實得分數與已公布比例，兩者分開，不把未公布成績當零分",
 }
@@ -39,7 +41,36 @@ PLAN_FIELD_SEMANTICS = {
        if collection != 'recorded_progress' or field != 'estimated_minutes'},
     'scheduled[].minutes': dict(value_kind='plan_allocation', description='本次預計投入分鐘，尚未記錄為實際投入。'),
     'scheduled[].remaining_after_plan': dict(value_kind='plan_prediction', description='假設照計畫執行後的預測剩餘分鐘；沒有改寫任務已保存的 remaining_minutes。'),
+    'capacity': dict(value_kind='analysis', description='各未完成待辦的截止前容量檢查，與工作負擔分析同一規則：risk 是風險代碼，issues 是原因代碼，shortfall_minutes 是到該截止時間（含較早截止與前置工作）缺少的已登錄分鐘；不是排程結果。'),
 }
+
+
+SENSITIVE = re.compile(r'https?://\S+|[A-Za-z]:[\\/]\S*|(?<![\w.])/(?:[^\s/]+/)+[^\s/]*')
+LOG_OUTCOMES = ('succeeded', 'failed', 'not_run')
+
+
+def clean_error(message, limit=200):
+    """Error text for the operation log: no URLs or local paths, bounded length."""
+    return SENSITIVE.sub('[已遮蔽]', str(message))[:limit]
+
+
+def describe_operation(update, result=None):
+    """(tool, target IDs, changed field names) of one requested write; never the values."""
+    if not isinstance(update, dict) or not isinstance(update.get('arguments'), dict):
+        return 'invalid', [], []
+    tool, args = str(update.get('tool'))[:64], update['arguments']
+    keys = ('task_id', 'goal_id', 'slot_id', 'assignment_id')
+    targets = [str(args[key])[:64] for key in keys if args.get(key)]
+    for key in keys[:3]:
+        if isinstance(result, dict) and result.get(key) and str(result[key]) not in targets:
+            targets.append(str(result[key]))
+    if tool == 'update_task_progress':
+        fields = [key for key, value in args.items() if key != 'task_id' and value is not None]
+    elif isinstance(args.get('changes'), dict):
+        fields = list(args['changes'])
+    else:
+        fields = [key for key in args if key not in keys]
+    return tool, targets[:20], sorted(str(field)[:64] for field in fields)[:30]
 
 
 def planner_path():
@@ -84,6 +115,9 @@ class PlannerRepository:
                 CREATE TABLE IF NOT EXISTS seeded (student_id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS goals (student_id TEXT NOT NULL, goal_id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(student_id, goal_id));
                 CREATE TABLE IF NOT EXISTS learning_mutations (student_id TEXT NOT NULL, mutation_id TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(student_id, mutation_id));
+                CREATE TABLE IF NOT EXISTS operation_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL, channel TEXT NOT NULL, tool TEXT NOT NULL, targets TEXT NOT NULL,
+                    fields TEXT NOT NULL, decision TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT);
             ''')
             con.execute('BEGIN IMMEDIATE')
             if not con.execute('SELECT 1 FROM seeded WHERE student_id=?', (student_id,)).fetchone():
@@ -113,7 +147,30 @@ class PlannerRepository:
             con.execute('BEGIN')
             return self._state(con)
 
-    def apply_updates(self, updates, expected_revision=None, mutation_id=None):
+    def _log(self, con, channel, entries, decision, outcome, error=None):
+        created = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        con.executemany(
+            'INSERT INTO operation_log(student_id,created_at,channel,tool,targets,fields,decision,outcome,error) '
+            'VALUES (?,?,?,?,?,?,?,?,?)',
+            [(self.student_id, created, channel, tool, json.dumps(targets, ensure_ascii=False), json.dumps(fields),
+              decision, outcome, None if error is None else clean_error(error)) for tool, targets, fields in entries])
+
+    def log_operations(self, channel, entries, decision, outcome, error=None):
+        with self.connect() as con:
+            self._log(con, channel, entries, decision, outcome, error)
+
+    def operations(self, outcome=None, limit=200):
+        """This student's operation log, newest first."""
+        sql = 'SELECT * FROM operation_log WHERE student_id=?' + (' AND outcome=?' if outcome else '')
+        params = (self.student_id, *([outcome] if outcome else []), limit)
+        with self.connect() as con:
+            rows = con.execute(sql + ' ORDER BY sequence DESC LIMIT ?', params).fetchall()
+        return [dict(sequence=row['sequence'], created_at=row['created_at'], channel=row['channel'], tool=row['tool'],
+                     targets=json.loads(row['targets']), fields=json.loads(row['fields']), decision=row['decision'],
+                     outcome=row['outcome'], error=row['error']) for row in rows]
+
+    def apply_updates(self, updates, expected_revision=None, mutation_id=None, *, audit=None):
+        """`audit=(channel, requested_updates)` logs each saved operation in the same transaction."""
         if not isinstance(updates,list) or not updates:
             raise ValueError('請提供更新內容。')
         with self.connect() as con:
@@ -137,6 +194,10 @@ class PlannerRepository:
             con.executemany('INSERT INTO availability VALUES (?,?,?,?)',[(self.student_id,s['slot_id'],s['start_at'],s['end_at']) for s in state['availability']])
             if mutation_id:
                 con.execute('INSERT INTO learning_mutations VALUES (?,?,?)',(self.student_id,mutation_id,json.dumps(results,ensure_ascii=False)))
+            if audit:
+                channel, requested = audit
+                for entry in zip(requested, results):
+                    self._log(con, channel, [describe_operation(*entry)], 'allowed', 'succeeded')
             return results
 
     def _apply(self, state, tool, args):
@@ -272,6 +333,29 @@ def registered_intervals(availability, begin, end):
     return merged
 
 
+def dependency_chain(items, key, complete, path=frozenset()):
+    """Unfinished work that must run for `key`, itself included.
+
+    None means the chain cannot run yet: a task in it is waiting, has no
+    estimate, is missing, or the dependencies form a cycle. Schedules and the
+    workload analysis share this definition so their reasons agree.
+    """
+    if key in path or key not in items:
+        return None
+    task = items[key]
+    if key in complete:
+        return set()
+    if task['status'] == 'waiting' or task['remaining_minutes'] is None:
+        return None
+    result = {key}
+    for dep in task['dependencies']:
+        chain = dependency_chain(items, dep, complete, path | {key})
+        if chain is None:
+            return None
+        result |= chain
+    return result
+
+
 def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *, goals=()):
     now = moment(reference_time)
     start = datetime.combine(calendar_date.fromisoformat(day),time.min,tzinfo=now.tzinfo)
@@ -294,23 +378,8 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
     effective = {k:deadline(t) for k,t in items.items()}
     # Propagate deadlines only through feasible dependency chains. Cycles/missing
     # work remain blocked instead of lending urgency to unrelated work.
-    def ancestors(key,path=frozenset()):
-        if key in path or key not in items:
-            return None
-        t=items[key]
-        if key in complete:
-            return set()
-        if t['status']=='waiting' or t['remaining_minutes'] is None:
-            return None
-        result={key}
-        for dep in t['dependencies']:
-            chain=ancestors(dep,path|{key})
-            if chain is None:
-                return None
-            result |= chain
-        return result
     for key in items:
-        chain=ancestors(key)
+        chain=dependency_chain(items,key,complete)
         for ancestor in chain or ():
             effective[ancestor]=min(effective[ancestor],deadline(items[key]))
     def order(t):
@@ -370,7 +439,8 @@ def build_plan(tasks, availability, day, reference_time, budget_minutes=None, *,
                 status='insufficient_registered_time' if needed is not None and minutes < needed else 'not_verified')
     recorded = [{key: item.get(key) for key in ('task_id', 'title', 'status',
                 'completed_minutes', 'remaining_minutes', 'progress_note')} for item in items.values()]
-    return dict(date=day,reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
+    from tronclass.workload import task_capacity  # workload builds on this module
+    return dict(date=day,capacity=task_capacity(tasks, availability, reference_time),reference_time=reference_time,scope='已登錄的個人、課程與小組待辦；以下為預計安排，未修改實際進度',
                 time_budget_minutes=budget_minutes,available_minutes=available,total_minutes=capacity-remaining,
                 remaining_minutes=remaining,scheduled=scheduled,unscheduled=unscheduled,
                 recorded_progress=recorded,field_semantics=PLAN_FIELD_SEMANTICS,

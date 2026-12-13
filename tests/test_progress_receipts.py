@@ -33,7 +33,7 @@ def test_progress_tool_result_is_confirmed_without_a_second_model_response():
     assert saved['estimated_minutes'] == 120 and saved['status'] == 'in_progress'
     assert '30' in result.answer and '90' in result.answer and '還有最後三題' in result.answer
     assert '沒有更新' not in result.answer
-    assert len(requests) == result.metadata['model_calls'] == 1
+    assert len(requests) == 1 and result.metadata['model_calls'] == 2  # + the reviewer agent's check of the plan
     assert result.metadata['route'] == 'updates'
 
 
@@ -62,7 +62,7 @@ def test_successful_creation_has_an_authoritative_receipt_and_no_second_inferenc
     s = Settings()
     result = create_backend(s, client=Model()).answer(AnswerRequest('請新增測試閱讀，預估20分鐘', s.student_id, s.reference_time))
     assert '已保存' in result.answer and '測試閱讀' in result.answer and '20' in result.answer
-    assert result.metadata['model_calls'] == 1
+    assert result.metadata['model_calls'] == 2  # planner and its reviewer; no answering request
 
 
 def test_host_does_not_infer_missing_model_actions_from_question_text():
