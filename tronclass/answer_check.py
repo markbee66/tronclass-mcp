@@ -233,8 +233,11 @@ def check_answer(answer, facts, unmatched=()):
     aliases += [(key, compact(item['title'])) for key, item in assignments.items()]
     course_aliases = [(key, compact(name)) for key, name in facts['course_names'].items()]
     grades = facts['grades']
-    missing = [(item['mention'], compact(MENTION.search(item['mention']).group(0)))
-               for item in unmatched if MENTION.search(item['mention'])]
+    missing = []
+    for item in unmatched:
+        name = item['mention'].removeprefix(facts['course_names'].get(item.get('course_id'), ''))
+        numbered = MENTION.search(name)
+        missing.append((item['mention'], compact(numbered.group(0) if numbered else name)))
     context_assignments, context_course, paragraph = [], None, None
     for number, sentence in sentences(answer):
         if number != paragraph:
