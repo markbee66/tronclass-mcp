@@ -1,0 +1,159 @@
+[
+  {
+    "question": "請新增並保存一筆知識自評：統計學的「假設檢定」，目前程度「練習中」，目標程度「可獨立運用」，備註「還需要練習選擇檢定方法」。這是新項目，不是查詢。",
+    "history": [
+      {
+        "role": "user",
+        "content": "2+2=? 只回答數字。"
+      },
+      {
+        "role": "assistant",
+        "content": "4"
+      }
+    ],
+    "plan": {
+      "calls": [],
+      "reply": "",
+      "focus_action": "replace",
+      "focus": {
+        "candidates": [
+          {
+            "type": "course",
+            "course_id": "C02",
+            "entity_id": "C02"
+          }
+        ],
+        "confirmed": true
+      },
+      "actions": [
+        {
+          "tool": "save_learning_profile",
+          "arguments": {
+            "title": "假設檢定",
+            "kind": "knowledge",
+            "level": 2,
+            "target_level": 3,
+            "note": "還需要練習選擇檢定方法",
+            "course_id": "C02",
+            "profile_id": null,
+            "active": true
+          }
+        }
+      ],
+      "show_identifiers": false,
+      "recall_plan_ref": null
+    }
+  },
+  {
+    "question": "請保存新自評：假設檢定（統計學），目前自評 level=2，目標 target_level=3，備註「還需要練習選擇檢定方法」。本則訊息明確授權新增這些數值，請保存。",
+    "history": [
+      {
+        "role": "user",
+        "content": "2+2=? 只回答數字。"
+      },
+      {
+        "role": "assistant",
+        "content": "4"
+      },
+      {
+        "role": "user",
+        "content": "請新增並保存一筆知識自評：統計學的「假設檢定」，目前程度「練習中」，目標程度「可獨立運用」，備註「還需要練習選擇檢定方法」。這是新項目，不是查詢。"
+      },
+      {
+        "role": "assistant",
+        "content": "模型準備寫入的內容與你的訊息不一致，本輪未保存任何變更。自評及目標級別需由本則訊息明確提供，不從工時或成績推定；請提供0至4級自評與1至4級目標。 自評及目標級別需由本則訊息明確提供，不從工時或成績推定；請提供0至4級自評與1至4級目標。 請確認內容後重新送出。"
+      }
+    ],
+    "plan": {
+      "calls": [],
+      "reply": "",
+      "focus_action": "replace",
+      "focus": {
+        "candidates": [
+          {
+            "type": "course",
+            "course_id": "C02",
+            "entity_id": "C02"
+          }
+        ],
+        "confirmed": true
+      },
+      "actions": [
+        {
+          "tool": "save_learning_profile",
+          "arguments": {
+            "title": "假設檢定",
+            "kind": "knowledge",
+            "level": 2,
+            "target_level": 3,
+            "note": "還需要練習選擇檢定方法",
+            "course_id": "C02",
+            "profile_id": null,
+            "active": true
+          }
+        }
+      ],
+      "recall_plan_ref": null
+    }
+  },
+  {
+    "question": "是「知識自評」，kind=knowledge，不是技能。請依照剛才資料新增：title=假設檢定，course_id=C02（統計學），level=2（練習中），target_level=3（可獨立運用），note=還需要練習選擇檢定方法，active=true。以上都是我明確提供的，請保存此自評。",
+    "history": [
+      {
+        "role": "user",
+        "content": "2+2=? 只回答數字。"
+      },
+      {
+        "role": "assistant",
+        "content": "4"
+      },
+      {
+        "role": "user",
+        "content": "請新增並保存一筆知識自評：統計學的「假設檢定」，目前程度「練習中」，目標程度「可獨立運用」，備註「還需要練習選擇檢定方法」。這是新項目，不是查詢。"
+      },
+      {
+        "role": "assistant",
+        "content": "模型準備寫入的內容與你的訊息不一致，本輪未保存任何變更。自評及目標級別需由本則訊息明確提供，不從工時或成績推定；請提供0至4級自評與1至4級目標。 自評及目標級別需由本則訊息明確提供，不從工時或成績推定；請提供0至4級自評與1至4級目標。 請確認內容後重新送出。"
+      },
+      {
+        "role": "user",
+        "content": "請保存新自評：假設檢定（統計學），目前自評 level=2，目標 target_level=3，備註「還需要練習選擇檢定方法」。本則訊息明確授權新增這些數值，請保存。"
+      },
+      {
+        "role": "assistant",
+        "content": "模型準備寫入的內容與你的訊息不一致，本輪未保存任何變更。請明確指出是知識或技能自評。 自評及目標級別需由本則訊息明確提供，不從工時或成績推定；請提供0至4級自評與1至4級目標。 自評及目標級別需由本則訊息明確提供，不從工時或成績推定；請提供0至4級自評與1至4級目標。 請確認內容後重新送出。"
+      }
+    ],
+    "plan": {
+      "calls": [],
+      "reply": "",
+      "focus_action": "replace",
+      "focus": {
+        "candidates": [
+          {
+            "type": "course",
+            "course_id": "C02",
+            "entity_id": "C02"
+          }
+        ],
+        "confirmed": true
+      },
+      "actions": [
+        {
+          "tool": "save_learning_profile",
+          "arguments": {
+            "title": "假設檢定",
+            "kind": "knowledge",
+            "level": 2,
+            "target_level": 3,
+            "note": "還需要練習選擇檢定方法",
+            "course_id": "C02",
+            "active": true
+          }
+        }
+      ],
+      "show_identifiers": false,
+      "recall_plan_ref": null
+    }
+  }
+]

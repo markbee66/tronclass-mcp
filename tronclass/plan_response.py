@@ -52,6 +52,10 @@ def scheduled_reason(item, lang):
         parts.append(f'Linked learning goal: {goals.group(1)}.')
     if item['partial']:
         parts.append(f'{item["minutes"]} min now; {item["remaining_after_plan"]} min still needed afterwards.')
+    for profile in item.get('learning_context', []):
+        level = 'not assessed' if profile['level'] is None else str(profile['level'])
+        parts.append(f'Linked student self-assessment: {profile["title"]}, current {level}, target {profile["target_level"]}. '
+                     'Larger gaps break ties after deadline, goal priority and importance; this is not an objective assessment.')
     return ' '.join(parts)
 
 

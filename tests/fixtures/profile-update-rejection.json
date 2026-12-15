@@ -1,0 +1,114 @@
+{
+  "question": "請更新現有的知識自評「資料庫正規化」，不要新增項目：將目前自評設為 3，目標程度設為 4，備註改為「更新測試」。",
+  "history": [
+    {
+      "role": "user",
+      "content": "請新增一筆知識自評：主題「資料庫正規化」，kind=knowledge，level=2，target_level=3，備註「練習資料庫設計」。"
+    },
+    {
+      "role": "assistant",
+      "content": "已保存以下資料（依據本輪實際保存結果）：\n\n| 項目 | 內容 |\n|---|---|\n| 名稱 | 資料庫正規化 |\n| 來源 | 學生自評 |\n| 關聯課程 | 無 |\n| 啟用 | True |\n| 自評類別 | 知識 |\n| 目前自評 | 練習中 |\n| 目標程度 | 3 |\n| 自評說明 | 練習資料庫設計 |\n| 記錄時間 | 2026-12-14T18:54:05.907644+00:00 |\n| 核對 | 保存值與要求一致。 |"
+    }
+  ],
+  "plans": [
+    {
+      "calls": [
+        {
+          "tool": "learning_profile",
+          "course_id": null,
+          "date": null,
+          "time_budget_minutes": null
+        }
+      ],
+      "reply": "",
+      "focus_action": "clear",
+      "focus": {
+        "candidates": [],
+        "confirmed": false
+      },
+      "recall_plan_ref": null
+    },
+    {
+      "calls": [
+        {
+          "tool": "learning_profile",
+          "course_id": null,
+          "date": null,
+          "time_budget_minutes": null
+        }
+      ],
+      "reply": "",
+      "focus_action": "retain",
+      "focus": {
+        "candidates": [],
+        "confirmed": false
+      },
+      "recall_plan_ref": null
+    }
+  ],
+  "profiles_before": [
+    {
+      "title": "統計學假設檢定",
+      "kind": "knowledge",
+      "level": 2,
+      "target_level": 3,
+      "note": "希望下週前能熟悉",
+      "course_id": "C02",
+      "active": true,
+      "source": "student_self_report",
+      "recorded_at": "2026-12-14T18:52:27.620090+00:00",
+      "profile_id": "46ef3ef6-2dfc-4b45-b8f3-c0b1edd24dca",
+      "history": [
+        {
+          "title": "統計學假設檢定",
+          "kind": "knowledge",
+          "level": 2,
+          "target_level": 3,
+          "note": "希望下週前能熟悉",
+          "course_id": "C02",
+          "active": true,
+          "source": "student_self_report",
+          "recorded_at": "2026-12-14T18:52:27.620090+00:00"
+        }
+      ]
+    },
+    {
+      "title": "資料庫正規化",
+      "kind": "knowledge",
+      "level": 2,
+      "target_level": 3,
+      "note": "練習資料庫設計",
+      "course_id": null,
+      "active": true,
+      "source": "student_self_report",
+      "recorded_at": "2026-12-14T18:54:05.907644+00:00",
+      "profile_id": "782ecc0b-f5c1-4442-9c6d-728a7770457c",
+      "history": [
+        {
+          "title": "資料庫正規化",
+          "kind": "knowledge",
+          "level": 2,
+          "target_level": 3,
+          "note": "練習資料庫設計",
+          "course_id": null,
+          "active": true,
+          "source": "student_self_report",
+          "recorded_at": "2026-12-14T18:54:05.907644+00:00"
+        }
+      ]
+    }
+  ],
+  "failed_operation_audit": {
+    "tool": "save_learning_profile",
+    "fields": [
+      "active",
+      "kind",
+      "level",
+      "note",
+      "target_level",
+      "title"
+    ],
+    "error": "知識與技能自評欄位無效。",
+    "limitation": "Failed turn was not persisted. Only field names and error are original evidence; tests reconstruct the omitted-optional-field shape, not a full raw failed planner output."
+  }
+}
