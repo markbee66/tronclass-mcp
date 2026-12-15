@@ -18,6 +18,7 @@ from tronclass.planning import PLANNING_TOOLS, describe_operation, revision
 from tronclass.plan_response import render_plan
 from tronclass.task_presentation import task_labels
 from tronclass.workload_view import render_workload
+from tronclass.learning_profile import profile_request_values
 from tronclass.query_evidence import workload_period, quoted_notice, render_quoted_notice, render_task_status
 from tronclass.evidence import (call_evidence, evidence_notice, failure_answer, matched_mentions,
                                 unmatched_mentions)
@@ -51,7 +52,7 @@ def clarification_focus(error, previous_focus, catalog):
 
 
 TOOL_DESCRIPTIONS = {**DATASETS, **PLANNING_TOOLS}
-GLOBAL_QUERY_TOOLS = GLOBAL_DATASETS | (PLANNING_TOOLS.keys() - {'course_work','grade_overview'})
+GLOBAL_QUERY_TOOLS = GLOBAL_DATASETS | (PLANNING_TOOLS.keys() - {'course_work','grade_overview','learning_profile'})
 CATALOG_FORMAT = "tool descriptions; query_plan_schema:v5;dialogue_focus:v1; learning_actions:v1; task_presentation:v1"
 # Answers built by the program from these tools' results, without an answering model.
 RENDERED_TOOLS = {"task_plan": render_plan, "workload_overview": render_workload}
@@ -66,6 +67,7 @@ PLAN_PROMPT = """你是課業助理的查詢規劃器。閱讀目前問題和前
 追問中的「那」「這個」需從完整對話判斷指涉對象。只有在對話確實不足以確認範圍時才向使用者詢問。跨課程、未指定課程的彙整可使用 null。
 涉及日期、繳交方式或政策時，查原始紀錄及可能更新該紀錄的官方公告。遲交規則也可能在 course_outline。涉及成績計算時查分項成績、配分、總成績及相關規定。教材內容可查講義與附件段落。
 成績總覽或計算優先使用 grade_overview 核對實得分數及已公布比例。查學習目標使用 learning_goals；核對課程作業與個人待辦對應使用 course_work。
+詢問知識、技能掌握程度、弱項或自評歷程時查learning_profile，可以用course_id限定課程。排程工具會讀已保存的自評與待辦關聯，不需額外模型請求；未登錄不等於不會，不可自行診斷程度。
 只輸出 JSON 物件，格式為 {"calls":[{"tool":"assignments","course_id":"課程編號"}],"reply":""}。可以在 calls 中放多筆工具呼叫。
 有工具呼叫時 reply 為空字串。不需課程資料的一般知識、說明或寒暄，可用空 calls 及 reply 直接回答。缺少必要資訊時也用此格式詢問。課程事實必須透過工具查詢。
 詢問今天該先做什麼、任務優先順序或時間安排時，使用 task_plan。將使用者明確提供的小時換成 time_budget_minutes，例如兩小時為 120 分鐘，date 依情境時間解讀今天、明天。未指定預算時填 null，使用已登錄的可用時段。
@@ -82,6 +84,7 @@ ANSWER_PROMPT = """你是跨課程課業助理。用繁體中文根據本輪工�
 分項配分以 student_grade_items.weight_percent 為準，不能按目前資料筆數平均分攤成績類別。grade_overview 的 earned_points 與 published_weight_percent 是不同數值。
 任務安排依 task_plan 的實際時段與工時說明先做什麼、各做多久及理由。指出等待中、前置任務未完成、工時不足或預計逾期的項目。安排範圍是已登錄待辦，課程原始作業可另外查詢並核對公告。不可虛構未登錄任務的工時或聲稱已改動行事曆。
 personal_tasks 的 remaining_minutes 是已保存的目前剩餘工時估計，不是排程後的預測；completed_minutes 是已保存的實際投入分鐘。估計值也可以是已保存資料，不要把「估計」解釋為「尚未保存」。各工具的 field_semantics 說明欄位範圍與語意。
+learning_profile的程度及歷程是學生明確自評，不是客觀測驗或能力診斷。null是尚未評估；不能從成績、工時、完成待辦或排程推斷掌握程度提升。只對明確關聯自評的待辦使用差距，同期限、目標優先程度、重要性之後才以差距排序，並非所有課程任務都屬於同一弱項。
 只有本輪查詢 task_plan 時，才將 scheduled[].minutes 解讀為預計投入、scheduled[].remaining_after_plan 解讀為假設照計畫執行後的預測；任務內的 remaining_minutes 仍是目前已保存估計，task_plan 最外層的 remaining_minutes 則是未分配預算。排程不代表工作已做完；partial 代表只安排一部分。updates 只列本輪成功保存的變更，查詢結果也包含先前已保存資料。
 updates 為空只表示本輪沒有保存變更，不代表之前沒有進度。實際進度依 recorded_progress、completed_minutes、remaining_minutes 與 status；已記錄投入為零不能證明從未開始或未完成。
 future_capacity 僅是本次日期之後至截止前已登錄時段的容量上限，未驗證共用時段與前置工作；不能保證截止前可完成。不得把預計完成前置工作當成已完成，也不得自行保證明天仍來得及。
@@ -389,11 +392,18 @@ class CourseAssistant(System1Assistant):
             began = time.perf_counter()
             if plan['actions']:
                 found = check_actions(plan['actions'], editable_state, previous_focus, request.question,
-                                      course_deadlines=course_deadlines)
+                                      course_deadlines=course_deadlines, courses=courses, history=request.history)
             elif not plan['calls'] and plan['recall_ref'] is None and not missing_only:
                 found = reply_findings(plan['reply'], entities)
             else:
                 found = []
+            if editable_state is not None and re.search(r'自評|learning_profile', request.question):
+                explicit = profile_request_values(request.question)
+                complete = all(len(explicit[field]) == 1 for field in ('level', 'target_level'))
+                asking = re.search(r'[?？]|請.*(?:確認|提供|說明|選擇)|缺少|不明', plan['reply'])
+                if complete and not asking and not any(a['tool'] == 'save_learning_profile' for a in plan['actions']):
+                    found.append(dict(code='missing_profile_save', source='program', revisable=True,
+                                      detail='本輪已提供自評及目標程度並要求保存，save_learning_profile在actions可用。請提出操作或釐清真正缺少的對象／類別，不可只查詢或聲稱沒有寫入工具。'))
             if quoted_notice(request.question) and not any(call['tool'] == 'announcements' for call in plan['calls']):
                 found.append(dict(code='missing_announcement_evidence', source='program', revisable=True,
                                   detail='使用者詢問引文是否為正式公告，必須先查 announcements；文字風格不能代替來源查核。'))
@@ -464,9 +474,13 @@ class CourseAssistant(System1Assistant):
         focus = resolve_focus(adopted['plan'], previous_focus, entities)
         updates, save_checks, clarification, recall, recall_prefix, insufficient = [], [], None, None, '', None
         if plan_blocked:
-            answer = ('本輪尚未查得判斷引文是否為正式公告所需的公告來源，已攔截無來源的回答。'
-                      '目前無法確認，請重新查詢。本輪未修改資料。'
-                      if any(item['code'] == 'missing_announcement_evidence' for item in findings) else UNSUPPORTED_REPLY)
+            if any(f['code'] == 'missing_profile_save' for f in findings):
+                answer = '本輪未取得可執行的自評保存操作，尚未保存任何變更。請確認自評項目名稱、類別與所屬課程後重新送出。'
+            elif any(f['code'] == 'missing_announcement_evidence' for f in findings):
+                answer = ('本輪尚未查得判斷引文是否為正式公告所需的公告來源，已攔截無來源的回答。'
+                          '目前無法確認，請重新查詢。本輪未修改資料。')
+            else:
+                answer = UNSUPPORTED_REPLY
             calls = []
         elif recall_decision is not None and recall_decision['how'] == 'ambiguous':
             recall = {'plan_ref': None, 'answer_number': None, 'skipped_calls': calls, 'source': 'program',
@@ -499,7 +513,7 @@ class CourseAssistant(System1Assistant):
             guard_started = time.perf_counter()
             try:
                 verify_actions(actions, editable_state, previous_focus, request.question,
-                               course_deadlines=course_deadlines)
+                               course_deadlines=course_deadlines, courses=courses, history=request.history)
             except ClarificationNeeded as exc:
                 # Ask instead of saving or querying; the room keeps its earlier focus.
                 trace.record('write_guard', 'verify', decision='denied', seconds=time.perf_counter() - guard_started,
@@ -635,6 +649,7 @@ class CourseAssistant(System1Assistant):
             answer = f'{recall_prefix}\n\n---\n\n**{title}**\n\n{answer}'
         if updates:
             receipt_text = saved_update_receipt(updates, tasks=editable_state['tasks'], courses=courses,
+                                                learning_profiles=editable_state.get('learning_profiles', []),
                                                 show_identifiers=show_identifiers, checks=save_checks)
             answer = receipt_text + ('\n\n查詢結果：\n\n' + answer if calls else '')
         blocked = answer_blocked or plan_blocked

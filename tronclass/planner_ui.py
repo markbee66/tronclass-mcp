@@ -14,6 +14,7 @@ from tronclass.planning import IMPORTANCE, STATUSES, moment
 from tronclass.task_presentation import task_labels
 from tronclass.workload import task_risks
 from tronclass.workload_view import workload_view
+from tronclass.learning_profile import LEVELS, KINDS
 
 SOURCES = {"personal": "個人", "group": "小組", "course": "課程"}
 RISKS = {"overdue": "已逾期", "at_risk": "時間不足", "needs_estimate": "缺剩餘工時", "no_deadline": "無截止時間",
@@ -137,7 +138,7 @@ def render_tasks(state, reference, labels, lang):
     st.caption(tr("風險比較已保存的剩餘工時（含未完成的前置任務）與截止前已登錄的可用時段，截止較早的任務會先占用時間；這是容量檢查，不是排程。", lang))
 
 
-def render_add_task(settings, reference, labels, lang, mcp_host):
+def render_add_task(settings, reference, labels, lang, mcp_host, state=None):
     with st.expander(tr("新增待辦", lang)):
         # Outside the form so the deadline inputs appear only when they will be used.
         has_deadline = st.checkbox(tr("設定截止時間", lang), value=True, key="task_has_deadline")
@@ -150,6 +151,10 @@ def render_add_task(settings, reference, labels, lang, mcp_host):
                 due_day = st.date_input(tr("截止日期", lang), value=reference.date(), key="task_due_day")
                 due_time = st.time_input(tr("截止時刻", lang), value=time(21, 0), key="task_due_time")
             dependencies = st.multiselect(tr("前置任務", lang), list(labels), format_func=labels.get)
+            profiles = (state or {}).get('learning_profiles', [])
+            profile_labels = {p['profile_id']: f'{p["title"]} ({p.get("course_id") or "—"})' for p in profiles}
+            profile_links = st.multiselect(tr("關聯知識與技能", lang), list(profile_labels), format_func=profile_labels.get,
+                                          key='new_task_profile_links')
             submitted = st.form_submit_button(tr("新增待辦", lang))
         if submitted:
             try:
@@ -157,7 +162,8 @@ def render_add_task(settings, reference, labels, lang, mcp_host):
                     raise ValueError(tr("請填寫待辦名稱。", lang))
                 deadline = datetime.combine(due_day, due_time, tzinfo=reference.tzinfo).isoformat() if has_deadline else None
                 call_mcp(settings, "add_personal_task", {"title": title, "estimated_minutes": int(minutes),
-                    "importance": importance, "deadline": deadline, "source": source, "dependencies": dependencies}, host=mcp_host)
+                    "importance": importance, "deadline": deadline, "source": source, "dependencies": dependencies,
+                    "learning_profile_ids": profile_links}, host=mcp_host)
                 st.rerun()
             except (ModelError, ValueError) as exc:
                 st.error(tr_message(str(exc)))
@@ -189,6 +195,11 @@ def render_edit_task(settings, state, reference, labels, lang, mcp_host):
             goal_labels = {g["goal_id"]: g["title"] for g in state.get("goals", [])}
             linked = st.multiselect(tr("關聯學習目標", lang), list(goal_labels), default=task.get("goal_ids", []),
                                     format_func=goal_labels.get, key=f"goals_{task_id}")
+            profile_labels = {p['profile_id']: f'{p["title"]} ({p.get("course_id") or "—"})'
+                              for p in state.get('learning_profiles', [])}
+            profile_links = st.multiselect(tr("關聯知識與技能", lang), list(profile_labels),
+                                          default=task.get('learning_profile_ids', []),
+                                          format_func=profile_labels.get, key=f'profile_links_{task_id}')
             save_progress = st.form_submit_button(tr("儲存進度", lang))
         if save_progress:
             try:
@@ -196,7 +207,7 @@ def render_edit_task(settings, state, reference, labels, lang, mcp_host):
                     "title": title, "estimated_minutes": int(estimate), "importance": priority, "dependencies": dependencies,
                     "deadline": datetime.combine(due_date, due_time, tzinfo=reference.tzinfo).isoformat() if has_due else None,
                     "completed_minutes": int(completed), "remaining_minutes": int(remaining) if known else None,
-                    "progress_note": note, "goal_ids": linked}}, host=mcp_host)
+                    "progress_note": note, "goal_ids": linked, "learning_profile_ids": profile_links}}, host=mcp_host)
                 st.rerun()
             except ModelError as exc:
                 st.error(tr_message(str(exc)))
@@ -282,6 +293,52 @@ def render_goals(settings, state, lang, mcp_host):
                 st.error(tr_message(str(exc)))
 
 
+def render_learning_profiles(settings, state, lang, mcp_host):
+    st.subheader(tr('知識與技能自評', lang))
+    st.caption(tr('程度由學生自評，並非測驗診斷；完成待辦不會自動提高程度。關聯待辦後，僅在期限、目標與重要性相同時優先較大差距。', lang))
+    profiles = state.get('learning_profiles', [])
+    courses, _ = call_mcp(settings, 'courses', host=mcp_host)
+    course_labels = {None: tr('不限課程', lang), **{c['course_id']: c['name'] for c in courses['records']}}
+    if profiles:
+        st.dataframe([{tr('名稱', lang): p['title'], tr('類別', lang): tr(KINDS[p['kind']], lang),
+                       tr('目前自評', lang): tr(LEVELS[p['level']], lang),
+                       tr('目標程度', lang): tr(LEVELS[p['target_level']], lang),
+                       tr('課程', lang): course_labels.get(p['course_id']),
+                       tr('自評說明', lang): p['note'], tr('啟用', lang): p['active']}
+                      for p in profiles], hide_index=True, width='stretch')
+    else:
+        st.info(tr('尚未登錄知識或技能自評；沒有紀錄不代表不會。', lang))
+    choices = {None: tr('新增自評項目', lang), **{p['profile_id']: f'{p["title"]} ({course_labels.get(p["course_id"])}, {tr(KINDS[p["kind"]], lang)})' for p in profiles}}
+    selected_id = st.selectbox(tr('選擇自評項目', lang), list(choices), format_func=choices.get, key='profile_choice')
+    selected = next((p for p in profiles if p['profile_id'] == selected_id), {})
+    with st.form('save_learning_profile'):
+        title = st.text_input(tr('知識或技能名稱', lang), value=selected.get('title', ''), key=f'profile_title_{selected_id}')
+        kind = st.selectbox(tr('類別', lang), list(KINDS), index=list(KINDS).index(selected.get('kind', 'knowledge')),
+                            format_func=lambda k: tr(KINDS[k], lang), key=f'profile_kind_{selected_id}')
+        course_id = st.selectbox(tr('關聯課程', lang), list(course_labels),
+                                 index=list(course_labels).index(selected.get('course_id')),
+                                 format_func=course_labels.get, key=f'profile_course_{selected_id}')
+        level = st.selectbox(tr('目前自評', lang), list(LEVELS), index=list(LEVELS).index(selected.get('level')),
+                             format_func=lambda k: tr(LEVELS[k], lang), key=f'profile_level_{selected_id}')
+        target = st.selectbox(tr('目標程度', lang), [1, 2, 3, 4], index=selected.get('target_level', 3) - 1,
+                              format_func=lambda k: tr(LEVELS[k], lang), key=f'profile_target_{selected_id}')
+        note = st.text_area(tr('自評說明', lang), value=selected.get('note', ''), key=f'profile_note_{selected_id}')
+        active = st.checkbox(tr('啟用自評', lang), value=selected.get('active', True), key=f'profile_active_{selected_id}')
+        submit = st.form_submit_button(tr('儲存知識與技能自評', lang))
+    if submit:
+        try:
+            call_mcp(settings, 'save_learning_profile', dict(title=title, kind=kind, course_id=course_id,
+                     level=level, target_level=target, note=note, active=active, profile_id=selected_id), host=mcp_host)
+            st.rerun()
+        except ModelError as exc:
+            st.error(tr_message(str(exc)))
+    if selected:
+        with st.expander(tr('自評變化紀錄', lang)):
+            st.dataframe([{tr('時間（UTC）', lang): h['recorded_at'], tr('目前自評', lang): tr(LEVELS[h['level']], lang),
+                           tr('目標程度', lang): tr(LEVELS[h['target_level']], lang), tr('自評說明', lang): h['note']}
+                          for h in selected['history']], hide_index=True, width='stretch')
+
+
 def render_course_import(settings, reference, lang, mcp_host):
     with st.expander(tr("將課程作業加入待辦", lang)):
         if not st.checkbox(tr("顯示課程作業與公告", lang), key="show_course_work"):
@@ -358,7 +415,7 @@ def render_planner(settings, state, *, mcp_host=None):
     render_workload_analysis(settings, reference, labels, lang, mcp_host)
     st.divider()
     render_tasks(state, reference, labels, lang)
-    render_add_task(settings, reference, labels, lang, mcp_host)
+    render_add_task(settings, reference, labels, lang, mcp_host, state)
     if labels:
         render_edit_task(settings, state, reference, labels, lang, mcp_host)
     render_course_import(settings, reference, lang, mcp_host)
@@ -366,5 +423,7 @@ def render_planner(settings, state, *, mcp_host=None):
     render_availability(settings, state, reference, lang, mcp_host)
     st.divider()
     render_goals(settings, state, lang, mcp_host)
+    st.divider()
+    render_learning_profiles(settings, state, lang, mcp_host)
     st.divider()
     render_operation_log(settings, labels, lang, mcp_host)

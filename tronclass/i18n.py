@@ -16,6 +16,29 @@ LANGUAGE_PATH = (
 )
 
 EN = {
+    '類別': 'Type',
+    '關聯知識與技能': 'Linked knowledge and skills',
+    '知識與技能自評': 'Knowledge and skills self-assessment',
+    '程度由學生自評，並非測驗診斷；完成待辦不會自動提高程度。關聯待辦後，僅在期限、目標與重要性相同時優先較大差距。':
+        'Levels are student self-assessments, not test diagnoses. Completing a task does not raise a level. Linked gaps break ties after deadline, goal priority and importance.',
+    '目前自評': 'Current self-assessment',
+    '目標程度': 'Target level',
+    '自評說明': 'Self-assessment note',
+    '尚未登錄知識或技能自評；沒有紀錄不代表不會。': 'No knowledge or skills self-assessment recorded. Missing records do not imply lack of ability.',
+    '新增自評項目': 'New self-assessment',
+    '選擇自評項目': 'Select self-assessment',
+    '知識或技能名稱': 'Knowledge or skill name',
+    '啟用自評': 'Active self-assessment',
+    '儲存知識與技能自評': 'Save knowledge and skills self-assessment',
+    '自評變化紀錄': 'Self-assessment history',
+    '尚未評估': 'Not assessed',
+    '尚未接觸': 'Not yet introduced',
+    '初步接觸': 'Introduced',
+    '練習中': 'Practising',
+    '可獨立運用': 'Can use independently',
+    '可解釋與應用': 'Can explain and apply',
+    '知識': 'Knowledge',
+    '技能': 'Skill',
     # Page and sidebar
     "TronClass 課業助理": "TronClass Study Assistant",
     "📚 TronClass 課業助理": "📚 TronClass Study Assistant",

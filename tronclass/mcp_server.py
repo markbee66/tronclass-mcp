@@ -2,7 +2,7 @@
 
 import argparse
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 from datetime import datetime
 from pydantic import Field
 
@@ -16,6 +16,7 @@ from tronclass.planning import (LOG_OUTCOMES, PLANNING_TOOLS, TASK_FIELD_SEMANTI
                                 describe_operation, planner_path, revision)
 from tronclass.task_presentation import task_labels
 from tronclass.workload import workload_analysis
+from tronclass.learning_profile import FIELD_SEMANTICS as PROFILE_SEMANTICS
 
 
 def create_server(settings):
@@ -66,7 +67,16 @@ def create_server(settings):
         global_scope(course_id)
         state = planner.state()
         day = date or datetime.fromisoformat(settings.reference_time).date().isoformat()
-        return build_plan(state["tasks"], state["availability"], day, settings.reference_time, time_budget_minutes, goals=state['goals'])
+        return build_plan(state["tasks"], state["availability"], day, settings.reference_time, time_budget_minutes,
+                          goals=state['goals'], learning_profiles=state['learning_profiles'])
+
+    @server.tool(description=PLANNING_TOOLS['learning_profile'], annotations=readonly)
+    def learning_profile(course_id: str | None = None) -> dict:
+        if course_id is not None and course_id not in {c['course_id'] for c in course.visible_courses(student)}:
+            raise ValueError('無法使用此課程。')
+        return {'records': [p for p in planner.state()['learning_profiles']
+                            if course_id is None or p['course_id'] == course_id],
+                'field_semantics': PROFILE_SEMANTICS}
 
     @server.tool(description=PLANNING_TOOLS['workload_overview'], annotations=readonly)
     def workload_overview(course_id: str | None = None, date: str | None = None) -> dict:
@@ -197,7 +207,19 @@ def create_server(settings):
             args['goal_id']=goal_id
         return write('form', [{'tool':'save_learning_goal','arguments':args}])[0]
 
-    @server.tool(description='編輯待辦名稱、期限、重要性、前置關係與關聯目標；進度欄位請優先使用update_task_progress。')
+    @server.tool(description='保存學生明確提供的知識或技能自評；0至4級、null尚未評估；目標1至4級。不可從工時、成績或完成待辦推論。更新既有項目需profile_id。')
+    def save_learning_profile(title: str, kind: Literal['knowledge', 'skill'],
+                              level: Annotated[int | None, Field(strict=True, ge=0, le=4)],
+                              target_level: Annotated[int, Field(strict=True, ge=1, le=4)], note: str,
+                              course_id: str | None = None, profile_id: str | None = None,
+                              active: Annotated[bool, Field(strict=True)] = True) -> dict:
+        args = dict(title=title, kind=kind, level=level, target_level=target_level, note=note,
+                    course_id=course_id, active=active)
+        if profile_id is not None:
+            args['profile_id'] = profile_id
+        return write('form', [{'tool': 'save_learning_profile', 'arguments': args}])[0]
+
+    @server.tool(description='編輯待辦名稱、期限、重要性、前置關係、關聯目標與learning_profile_ids知識技能關聯；進度欄位請優先使用update_task_progress。')
     def update_personal_task(task_id: str, changes: dict) -> dict:
         return write('form', [{'tool':'update_personal_task','arguments':dict(task_id=task_id,changes=changes)}])[0]
 
@@ -214,10 +236,12 @@ def create_server(settings):
     @server.tool(description="依目前學生明確要求新增個人、課程或小組待辦，可供對話及表單使用")
     def add_personal_task(title: str, estimated_minutes: int | None, importance: int,
                           deadline: str | None, source: str, dependencies: list[str],
-                          course_id: str | None = None, goal_ids: list[str] | None = None) -> dict:
+                          course_id: str | None = None, goal_ids: list[str] | None = None,
+                          learning_profile_ids: list[str] | None = None) -> dict:
         return write('form', [{'tool':'add_personal_task','arguments':dict(title=title,
             estimated_minutes=estimated_minutes, importance=importance, deadline=deadline,
-            source=source, dependencies=dependencies, course_id=course_id, goal_ids=goal_ids or [])}])[0]
+            source=source, dependencies=dependencies, course_id=course_id, goal_ids=goal_ids or [],
+            learning_profile_ids=learning_profile_ids or [])}])[0]
 
     @server.tool(description="依目前學生明確要求修改待辦狀態，可供對話及表單使用")
     def set_task_status(task_id: str, status: str) -> dict:

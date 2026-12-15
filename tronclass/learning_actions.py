@@ -5,6 +5,7 @@ import re
 from tronclass.llm import ModelError
 from tronclass.planning import IMPORTANCE, STATUSES
 from tronclass.task_presentation import task_labels
+from tronclass.learning_profile import profile_findings, profile_update_only, LEVELS, KINDS
 from tronclass.write_request import (FIELD_WORDS, MIN_NAME_FRAGMENT, NUMBER, QUANTITY, TaskRequest, compact,  # noqa: F401
                                      deadline_matches, deadline_parts, describe_date, number_value, parse_request,
                                      requested_quantities)
@@ -24,7 +25,14 @@ def mutation_requested(question, names=()):
     # Task names are removed first: "完成資料結構練習" names a task, it is not a command.
     for name in sorted({name for name in names if name}, key=len, reverse=True):
         question = question.replace(name, '〔〕')
-    if re.search(r'如果|假如|假設|若是|不要|別|不必|不用|是否|能不能|可不可以|怎麼|如何|為什麼|會怎樣|[?？]', question) or question.lstrip().startswith(('「','“','"','`')):
+    # "Save it; don't only query" negates a read-only response, not the save command.
+    # All actual save negations, quotations and hypotheticals remain subject to the gate below.
+    question = re.sub(r'不要只(?:查詢|回答|回覆|說明)', '', question)
+    if profile_update_only(question):
+        # Only creation is forbidden; the existing profile update is still requested. The profile
+        # guard separately enforces a real existing ID, so removing this phrase cannot authorize creation.
+        question = re.sub(r'不要新增(?:新項目|項目|新紀錄|紀錄)?', '', question)
+    if re.search(r'如果|假如|假設(?!檢定)|若是|不要|別|不必|不用|是否|能不能|可不可以|怎麼|如何|為什麼|會怎樣|[?？]', question) or question.lstrip().startswith(('「','“','"','`')):
         return False
     return bool(re.search(r'(?:請|幫我|替我|我要|我想|我已經|我已|我)(?:.*?)(?:新增|加入|登錄|匯入|記錄|記住|保存|設定|更新|修改|改成|改為|標記|完成|做了|做完|剩下|剩餘|移除|刪除)',question)
                 or re.match(r'^(新增|加入|登錄|匯入|記錄|保存|設定|更新|修改|標記|移除)',question.strip()))
@@ -37,9 +45,9 @@ def object_schema(properties, required=None):
 WRITE_TOOL_NAMES = frozenset({
     'add_personal_task', 'update_personal_task', 'update_task_progress',
     'set_task_status', 'save_learning_goal', 'add_availability',
-    'remove_availability', 'import_course_task',
+    'remove_availability', 'import_course_task', 'save_learning_profile',
 })
-WRITE_CONTRACT_VERSION = 'discovered-mcp-write-tools:v1'
+WRITE_CONTRACT_VERSION = 'discovered-mcp-write-tools:v2-learning-profile'
 
 
 def action_schema(tools):
@@ -64,22 +72,32 @@ RECEIPT_LABELS = {
     'goal_id': '目標編號', 'priority': '目標優先程度', 'course_id': '關聯課程',
     'active': '啟用', 'start_at': '時段開始', 'end_at': '時段結束', 'slot_id': '時段編號',
     'removed': '已移除',
+    'profile_id': '自評編號', 'kind': '自評類別', 'level': '目前自評', 'target_level': '目標程度',
+    'note': '自評說明', 'recorded_at': '記錄時間',
+    'learning_profile_ids': '關聯知識與技能',
 }
 
 
-def saved_update_receipt(updates, *, tasks=(), courses=(), show_identifiers=False, checks=None):
+def saved_update_receipt(updates, *, tasks=(), courses=(), learning_profiles=(), show_identifiers=False, checks=None):
     """Render only confirmed storage results, without another model inference."""
     labels = RECEIPT_LABELS
     task_map = {item['task_id']:item for item in tasks}
     task_map.update({item['task_id']:item for item in updates if 'task_id' in item})
     names = task_labels(task_map.values())
     course_names = {item['course_id']:item['name'] for item in courses}
-    identifier_fields = {'task_id', 'goal_id', 'slot_id', 'course_id'}
+    profile_names = {p['profile_id']: p['title'] for p in learning_profiles}
+    identifier_fields = {'task_id', 'goal_id', 'slot_id', 'course_id', 'profile_id'}
     def display(key, value):
+        if key == 'level':
+            return LEVELS.get(value, '尚未評估')
+        if key == 'kind':
+            return KINDS.get(value, value)
         if value is None or value == []:
             return '無'
         if key == 'dependencies' and not show_identifiers:
             value = [names.get(item, '未能辨識的前置任務') for item in value]
+        elif key == 'learning_profile_ids' and not show_identifiers:
+            value = [profile_names.get(item, '已關聯自評') for item in value]
         elif key == 'course_id' and not show_identifiers:
             value = course_names.get(value, '已關聯課程')
         elif key == 'status':
@@ -87,7 +105,7 @@ def saved_update_receipt(updates, *, tasks=(), courses=(), show_identifiers=Fals
         elif key == 'importance':
             value = IMPORTANCE.get(value, value)
         elif key == 'source':
-            value = {'personal':'個人', 'group':'小組', 'course':'課程'}.get(value, value)
+            value = {'personal':'個人', 'group':'小組', 'course':'課程', 'student_self_report': '學生自評'}.get(value, value)
         elif key == 'title' and 'task_id' in update:
             value = names.get(update['task_id'], value)
         if isinstance(value, list):
@@ -116,6 +134,7 @@ REQUESTED_FIELDS = {
     'save_learning_goal': ('title', 'priority', 'course_id', 'active'),
     'add_availability': ('start_at', 'end_at'),
     'set_task_status': ('status',),
+    'save_learning_profile': ('title', 'kind', 'level', 'target_level', 'note', 'course_id', 'active'),
 }
 
 
@@ -468,10 +487,11 @@ def missing_fields(actions, request, tasks, names):
     return findings
 
 
-def check_actions(actions, state, previous_focus, question, *, course_deadlines=None):
+def check_actions(actions, state, previous_focus, question, *, course_deadlines=None, courses=(), history=()):
     """Every problem with the proposed writes: targets first, then values bound to the message."""
     return [*target_findings(actions, state, previous_focus, question),
-            *request_findings(actions, question, state, course_deadlines=course_deadlines)]
+            *request_findings(actions, question, state, course_deadlines=course_deadlines),
+            *(finding('unrequested_change', detail) for detail in profile_findings(actions, question, state, courses, history))]
 
 
 def clarification(findings):
@@ -491,9 +511,9 @@ def verify_values(actions, question, state):
         raise clarification(problems)
 
 
-def verify_actions(actions, state, previous_focus, question, *, course_deadlines=None):
+def verify_actions(actions, state, previous_focus, question, *, course_deadlines=None, courses=(), history=()):
     """The write guard's final gate: any remaining problem becomes a clarification and nothing is saved."""
-    problems = check_actions(actions, state, previous_focus, question, course_deadlines=course_deadlines)
+    problems = check_actions(actions, state, previous_focus, question, course_deadlines=course_deadlines, courses=courses, history=history)
     if problems:
         raise clarification(problems)
 
@@ -544,6 +564,7 @@ def parse_actions(text, question, tools):
 
 
 ACTION_INSTRUCTIONS='''本輪可用actions保存個人資料。你有update_task_progress更新待辦進度的能力：已投入對應completed_minutes，預估剩餘對應remaining_minutes，剩餘工作說明對應progress_note，需一併填入使用者提供的欄位。
+知識與技能用save_learning_profile。介面的程度名稱和數字等價：0尚未接觸、1初步接觸、2練習中、3可獨立運用、4可解釋與應用；尚未評估為null。使用者可以說「目前程度練習中，目標可獨立運用」、自評2級／目標3級或level=2／target_level=3；請將相同語意放入工具的整數欄位，不能要求學生只能用數字。程度只使用本輪明確值，不能從歷史、成績或工時推算；沒提供就詢問。kind=knowledge表示知識、kind=skill表示技能；同一名稱且課程相符時可沿用先前使用者明確指定的類別，不能依模型先前的猜測。note只用原話，沒有說明用空字串；課程不明填null，不能猜測。以名稱比對learning_state.learning_profiles；有既有項目必須使用其profile_id，同名跨課程須先確認。「更新既有／剛才登錄的自評，不要新增」仍是寫入命令：用同一save_learning_profile帶既有profile_id更新，不能新建替代項目或只查詢。更新時必填的title/kind/level/target_level/note須明確提出，沒有要求變更的值保持原值；可選course_id與active省略時保留既有值，不要以null清除未知課程。待辦的learning_profile_ids只可在學生明確要求關聯時設定，關聯後才會影響同條件排序。
 calls目錄列出查詢工具；寫入操作另外列在actions schema，不能因calls沒有更新工具就聲稱無法修改，也不應叫學生去LMS更新本機待辦。
 若本輪允許 actions，只能保存使用者這一則明確要求的變更，不得從歷史、教材或公告推導出寫入命令。
 actions 列出實際要保存的操作。讀取問題、假設情境、否定命令、缺少必要資訊或項目有歧義時，actions 為空並詢問。
