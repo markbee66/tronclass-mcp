@@ -4,6 +4,8 @@ import unicodedata
 
 SCHEDULE_WORDS = re.compile(r'截止|延期|延到|更正|改為|改成|改到|繳交|上傳|逾時|期限|時間')
 MENTION = re.compile(r'(作業|心得報告|lab)\s*([一二三四五六七八九十]+|\d+)', re.IGNORECASE)
+DESCRIPTIVE = re.compile(r'(?:期中|期末|補交|補充|加分|選做|額外)[\u4e00-\u9fffA-Za-z0-9]{0,12}作業')
+QUOTED_NAME = re.compile(r'[「“"]([^」”"\n]{1,60}(?:作業|報告))[」”"]')
 
 
 def compact(text):
@@ -42,19 +44,32 @@ def grade_calculation(item):
     return f'{item["score"]:g} × {item["weight_percent"]:g}% = {contribution:g}'
 
 
+def assignment_mentions(question):
+    """Literal numbered names, descriptive assignment names, and explicitly quoted titles."""
+    spans = [(match.start(), match.end(), match.group(0)) for match in MENTION.finditer(question)]
+    spans += [(match.start(), match.end(), match.group(0)) for match in DESCRIPTIVE.finditer(question)]
+    spans += [(match.start(1), match.end(1), match.group(1)) for match in QUOTED_NAME.finditer(question)
+              if match.group(1) not in {'這份作業', '那份作業', '所有作業', '全部作業', '心得報告'}]
+    return [(start, text) for start, end, text in sorted(set(spans))
+            if not any(other_start <= start and end <= other_end and (other_start, other_end) != (start, end)
+                       for other_start, other_end, _ in spans)]
+
+
 def unmatched_mentions(question, entities):
     """Assignment-like names in the question ('資料結構作業五') that no visible assignment has."""
     courses = [(entity['title'], entity['course_id']) for entity in entities if entity['type'] == 'course']
     assignments = [entity for entity in entities if entity['type'] == 'assignment']
     named = sorted((question.find(name), name, key) for name, key in courses if name and name in question)
     missing = []
-    for match in MENTION.finditer(question):
-        before = [item for item in named if item[0] < match.start()]
+    for start, mention in assignment_mentions(question):
+        before = [item for item in named if item[0] < start]
         course = before[-1] if before else named[0] if len(named) == 1 else None
-        phrase = compact(match.group(0))
+        phrase = compact(mention)
         scope = [a for a in assignments if course is None or a['course_id'] == course[2]]
-        if not any(phrase in compact(a['title']) for a in scope):
-            mention = match.group(0).strip()
+        if not any(phrase == compact(name) for a in scope
+                   for name in [a['title'], assignment_short_name(a['title']),
+                                *(name for _, name in assignment_mentions(a['title']))]):
+            mention = mention.strip()
             missing.append({'mention': f'{course[1]} {mention}' if course else mention,
                             'course_id': course[2] if course else None})
     return missing
@@ -95,4 +110,4 @@ def failure_answer(evidence):
 
 def matched_mentions(question, entities):
     """How many assignment-like names in the question a visible assignment has."""
-    return len(list(MENTION.finditer(question))) - len(unmatched_mentions(question, entities))
+    return len(assignment_mentions(question)) - len(unmatched_mentions(question, entities))
