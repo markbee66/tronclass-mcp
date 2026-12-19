@@ -126,7 +126,7 @@ def test_feedback_grade_99_still_wrong_after_revision_is_blocked_with_the_calcul
 
 @pytest.mark.review_agent
 def test_feedback_corrected_deadline_is_enforced_even_when_the_reviewer_approves():
-    model = Scripted([DEADLINE], [approve(), approve()],
+    model = Scripted([DEADLINE], [approve()],
                      ['資料結構作業三截止時間為 11/13 23:59。', '資料結構作業三截止時間為 11/13 中午 12:00（依 A04 更正）。'])
     result = ask(model, '資料結構作業三什麼時候截止？')
     assert result.answer.startswith('資料結構作業三截止時間為 11/13 中午 12:00')
@@ -136,7 +136,7 @@ def test_feedback_corrected_deadline_is_enforced_even_when_the_reviewer_approves
 
 @pytest.mark.review_agent
 def test_an_agent_only_finding_keeps_the_original_when_the_revision_breaks_the_evidence():
-    model = Scripted([DEADLINE], [approve(), revise('scope_drift', '回答多談了期中考，請只回答作業三。')],
+    model = Scripted([DEADLINE], [revise('scope_drift', '回答多談了期中考，請只回答作業三。')],
                      ['資料結構作業三截止時間為 11/13 中午 12:00。期中考在 11/4。',
                       '資料結構作業三截止時間為 11/13 23:59。'])
     result = ask(model, '資料結構作業三什麼時候截止？')

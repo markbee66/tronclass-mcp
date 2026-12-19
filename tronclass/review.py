@@ -1,7 +1,7 @@
-"""The independent review: a reviewer agent judges each model stage, problems go back once for revision.
+"""Independent review for complex stages; problems go back once for revision.
 
-Every model stage (the planner's plan, the answerer's answer) is checked by the program first, then judged
-by a reviewer agent: a separate model request with its own role, no tools, and only the stage's output and
+Every model stage (the planner's plan, the answerer's answer) is checked by the program first. When the
+adaptive policy requires review, it is judged by a separate model request with its own role, no tools, and only the stage's output and
 evidence, never the other role's reasoning. Problems the model can fix go back to the same role once; the
 revised output is checked by the program again and the adopted version is recorded with the reason.
 Problems only the student can settle are asked of the student. Nothing is retried beyond that one revision,
@@ -151,6 +151,7 @@ def shown(findings):
 
 
 OUTCOMES = {
+    'accepted_without_review': '簡單查詢，僅經程式核對',
     'blocked': '與證據不一致，已攔截',
     'clarification': '無法確認，已改為詢問',
     'revised': '已依查核意見修正並通過程式核對',
@@ -174,6 +175,8 @@ def outcome(steps):
         return 'revised'
     if 'accepted_original' in decisions:
         return 'original'
+    if 'accepted_without_review' in decisions:
+        return 'accepted_without_review'
     return 'review_unavailable' if 'review_unavailable' in decisions else 'passed'
 
 

@@ -1,7 +1,7 @@
 """The answer flow as fixed roles: who may call which tool, in which order, and what each step did.
 
 `planner`, `answerer` and the two reviewer agents are model requests; the rest is program code.
-Each model stage is checked by the program and judged by a reviewer agent; problems go back to the
+Each model stage is checked by the program; complex stages are also judged by a reviewer agent. Problems go back to the
 same role once (the only step allowed to return to an earlier role), then the program checks again.
 """
 import time

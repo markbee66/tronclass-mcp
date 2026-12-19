@@ -21,7 +21,6 @@ from tronclass.fingerprints import sha256
 from tronclass.export_privacy import connection_label, export_settings
 from tronclass.llm import ModelError, NoRedirect
 from tronclass.mcp_bridge import call_mcp
-from tronclass.system1 import is_pure_greeting
 
 CSV_FIELDS = ["run_id", "case_id", "repetition", "timestamp", "question", "expected", "category", "provider",
               "answer", "status", "error", "elapsed_seconds", "model", "requested_model", "temperature",
@@ -264,12 +263,10 @@ def main(argv=None):
             print(json.dumps({"cases": len(cases), "repeat": args.repeat,
                               "calls": len(cases) * args.repeat,
                               "model_calls": None,
-                              "model_calls_min": sum(not is_pure_greeting(c["question"], c.get("history", []))
-                                                     for c in cases) * args.repeat,
+                              "model_calls_min": len(cases) * args.repeat,
                               # Planner and answerer, a reviewer request for each, and at most one
                               # revision of each: six requests per case at most.
-                              "model_calls_max": sum(not is_pure_greeting(c["question"], c.get("history", []))
-                                                     for c in cases) * args.repeat * MAX_MODEL_CALLS, **hashes}, ensure_ascii=False, indent=2))
+                              "model_calls_max": len(cases) * args.repeat * MAX_MODEL_CALLS, **hashes}, ensure_ascii=False, indent=2))
             return 0
         if not settings.model:
             raise ValueError("請先設定 OLLAMA_MODEL 或 CLOUDFLARE_MODEL，指定所選服務的模型名稱。")

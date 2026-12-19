@@ -25,6 +25,14 @@ def mutation_requested(question, names=()):
     # Task names are removed first: "完成資料結構練習" names a task, it is not a command.
     for name in sorted({name for name in names if name}, key=len, reverse=True):
         question = question.replace(name, '〔〕')
+    # Whole-question lookup templates only: an interrogative about completion
+    # does not mean "mark complete". Compound commands must keep write guards.
+    lookup = re.sub(r'\s+', '', question).rstrip('？?。！!')
+    if re.fullmatch(
+        r'(?:請(?:問|告訴我|幫我查詢|幫我查)?)?(?:我)?(?:今天|明天|本週|這週|目前)?'
+        r'(?:(?:需要|應該|要|還要)?(?:完成|做|處理)(?:甚麼|什麼|哪些|哪幾份)作業'
+        r'|(?:還)?有(?:甚麼|什麼|哪些|哪幾份)作業(?:需要|應該|要|還要|尚未|還沒|未)?(?:完成|做|處理)?)', lookup):
+        return False
     # "Save it; don't only query" negates a read-only response, not the save command.
     # All actual save negations, quotations and hypotheticals remain subject to the gate below.
     question = re.sub(r'不要只(?:查詢|回答|回覆|說明)', '', question)

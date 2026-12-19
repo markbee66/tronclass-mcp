@@ -15,7 +15,7 @@ pytestmark = pytest.mark.review_agent
 
 DEADLINE = plan([{'tool': 'assignments', 'course_id': 'C01'}, {'tool': 'announcements', 'course_id': 'C01'}])
 RIGHT = '資料結構作業三截止時間為 11/13 中午 12:00（依 A04 更正）。'
-QUESTION = '資料結構作業三什麼時候截止？'
+QUESTION = '資料結構作業三什麼時候截止？請比對原始期限與更正公告。'
 
 
 def progress(task_id, remaining):

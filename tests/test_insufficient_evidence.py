@@ -59,7 +59,7 @@ def test_a_direct_reply_with_an_unqueried_course_deadline_must_query_instead():
     model = Scripted([plan(reply='資料結構作業三在 11/13 23:59 截止。'), fixed], [approve(), approve()],
                      ['資料結構作業三截止時間為 11/13 中午 12:00。'])
     result = ask(model, '資料結構作業三什麼時候截止？')
-    assert model.kinds == ['plan', 'review', 'plan', 'answer', 'review']
+    assert model.kinds == ['plan', 'plan', 'answer', 'review']
     assert decisions(result, 'planner') == [(1, 'revise'), (2, 'accepted')]
     first = next(r for r in result.metadata['handoffs'] if r['role'] == 'planner')
     assert [item['code'] for item in first['findings']] == ['unsupported_reply']
@@ -70,7 +70,7 @@ def test_a_direct_reply_that_still_states_course_facts_is_blocked():
     reply = plan(reply='資料結構作業三在 11/13 23:59 截止。')
     model = Scripted([reply, reply], [approve()])
     result = ask(model, '資料結構作業三什麼時候截止？')
-    assert model.kinds == ['plan', 'review', 'plan']
+    assert model.kinds == ['plan', 'plan']
     assert result.answer == UNSUPPORTED_REPLY and result.metadata['route'] == 'evidence_blocked'
     assert decisions(result, 'planner') == [(1, 'revise'), (2, 'blocked')]
 
