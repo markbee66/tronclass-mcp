@@ -16,6 +16,12 @@ LANGUAGE_PATH = (
 )
 
 EN = {
+    "已等待 {seconds} 秒": "Waiting {seconds} seconds",
+    "{stage}…": "{stage}…",
+    "模型尚未回報本次請求的 token 用量。": "Waiting for the model to report token usage for this request.",
+    "已完成請求回報：輸入 {prompt} / 輸出 {completion} token。": "Completed requests reported: {prompt} input / {completion} output tokens.",
+    "未回報": "Not reported",
+
     '類別': 'Type',
     '關聯知識與技能': 'Linked knowledge and skills',
     '知識與技能自評': 'Knowledge and skills self-assessment',

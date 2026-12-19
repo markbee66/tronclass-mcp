@@ -322,7 +322,7 @@ class CourseAssistant(System1Assistant):
             seconds = time.perf_counter() - begun
             stages.append({"stage": stage, "model": completion.model, **completion.metadata,
                            'request_seconds': round(seconds, 4)})
-            progress.done()
+            progress.done(usage=completion.metadata.get("usage"))
             return completion, seconds
 
         async def judge(stage, review_messages, review_schema, codes):

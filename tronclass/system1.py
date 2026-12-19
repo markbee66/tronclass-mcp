@@ -89,7 +89,7 @@ class System1Assistant:
             prepared = time.perf_counter()
             tracker.start('answering')
             completion = self.client.complete(messages)
-            tracker.done()
+            tracker.done(usage=completion.metadata.get("usage"))
         except Exception as exc:
             # Model and data errors are written to be shown; other errors may carry local paths.
             tracker.fail(str(exc) if isinstance(exc, (ModelError, DataError, ValueError)) else type(exc).__name__)

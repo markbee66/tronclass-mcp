@@ -21,6 +21,7 @@ from tronclass.task_presentation import task_labels
 from tronclass.chat_ui import render_rooms, restore_committed_turn, render_task_choice
 from tronclass.conversations import ConversationRepository, ConversationError, conversation_path, source_identity
 from tronclass.i18n import LANGUAGES, current_language, default_language, duration, save_language, tr, tr_joined, tr_message
+from tronclass.waiting_ui import WaitingIndicator
 from tronclass.workload import workload_summary
 
 st.set_page_config(page_title=tr("TronClass 課業助理", current_language()), page_icon="📚", layout="wide")
@@ -205,27 +206,32 @@ class ProgressDisplay:
 
     def __init__(self, status):
         self.status, self.elapsed, self.failed = status, 0.0, False
+        self.waiting = WaitingIndicator(status)
 
     def __call__(self, event):
+        self.waiting.observe(event)
         stage, self.elapsed = tr(STAGES[event["stage"]]), event["elapsed"]
         seconds = f"{event['elapsed']:.1f}"
         if event["state"] == "start":
             detail = tr("、").join(event.get("tools") or event.get("actions") or [])
-            self.status.update(label=tr("{stage}…（已 {seconds} 秒）", stage=stage, seconds=seconds)
+            self.status.update(label=tr("{stage}…", stage=stage)
                                + (f"：{detail}" if detail else ""))
         elif event["state"] == "done":
             self.status.write(tr("✓ {stage}（累計 {seconds} 秒）", stage=stage, seconds=seconds))
         else:
             self.failed = True
+            self.waiting.stop()
             self.status.update(label=tr("{stage}失敗（{seconds} 秒）", stage=stage, seconds=seconds),
                                state="error", expanded=True)
             self.status.write(tr_message(event["error"]))
 
     def finish(self):
+        self.waiting.stop()
         self.status.update(label=tr("完成（{seconds} 秒）", seconds=f"{self.elapsed:.1f}"), state="complete",
                            expanded=False)
 
     def abort(self, error):
+        self.waiting.stop()
         if not self.failed:  # failed before any stage started, e.g. while creating the model client
             self.status.update(label=tr("未完成"), state="error", expanded=True)
 
