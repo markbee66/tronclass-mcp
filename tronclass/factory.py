@@ -7,6 +7,9 @@ from tronclass.assistant import CourseAssistant
 
 
 def create_backend(settings: Settings, name: str = "assistant", *, client=None, mcp_host=None) -> AssistantBackend:
+    if settings.auto_thinking:
+        from tronclass.thinking_policy import ThinkingBackend
+        return ThinkingBackend(settings,name,client,mcp_host)
     if name == "system1":
         return System1Assistant(settings, client=client)
     if name in {"assistant", "system2"}:

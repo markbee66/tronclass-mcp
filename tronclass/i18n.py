@@ -16,6 +16,26 @@ LANGUAGE_PATH = (
 )
 
 EN = {
+    "本輪免模型，未套用": "No model needed; not applied",
+    "自動模式（需要模型時套用）": "Auto mode (applied if a model is needed)",
+    "這個問題需要模型，請先完成連線設定。": "This question requires a model. Complete the connection settings first.",
+    "程式直接查詢（未呼叫模型或 MCP）": "Direct program lookup (no model or MCP)",
+
+    "思考能力對應的模型種類": "Model family for thinking settings",
+    "未指定模型種類": "Model family unspecified",
+    "自訂模型名稱無法辨識底層種類，請依實際安裝的模型指定；這不會切換遠端模型。": "For a custom model alias, specify its installed model family. This does not switch the remote model.",
+    "依問題自動套用思考建議": "Automatically apply thinking advice",
+    "不另呼叫 AI 分類；自動模式優先於手動思考設定。這是規則建議，尚未證明能提升正確率或速度。": "No extra AI classifier call. Auto mode overrides manual thinking. These rules have not been shown to improve accuracy or speed.",
+    "簡單課程資訊直接查詢（免 AI 與 MCP）": "Direct course lookups (no AI or MCP)",
+    "僅適用明確的課程清單、教室或授課教師查詢；模糊問題、作業期限與資料修改仍走原流程。": "For explicit course lists, rooms and instructors. Ambiguous questions, deadlines and edits keep the normal flow.",
+    "程式直接查詢，未呼叫模型或 MCP · 總計 {seconds:.2f} 秒": "Direct lookup, no model or MCP · Total {seconds:.2f} seconds",
+    "思考建議：{level}；{reason}；{applied}": "Thinking advice: {level}; {reason}; {applied}",
+    "明確的單項查詢或寒暄": "Explicit single-item lookup or greeting",
+    "一般問答、追問或未明確分類的工作": "General question, follow-up or unclassified task",
+    "包含分析、計算、規劃或資料修改": "Analysis, calculation, planning or data edits",
+    "已自動套用": "Applied automatically",
+    "保留手動設定": "Manual setting retained",
+
     "已等待 {seconds} 秒": "Waiting {seconds} seconds",
     "{stage}…": "{stage}…",
     "模型尚未回報本次請求的 token 用量。": "Waiting for the model to report token usage for this request.",

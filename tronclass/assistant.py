@@ -227,6 +227,22 @@ class CourseAssistant(System1Assistant):
             if message.get("role") not in {"user", "assistant"} or not isinstance(message.get("content"), str):
                 raise ValueError("對話歷史只能包含 user/assistant 文字訊息。")
         validate_saved_plans(request.saved_plans)
+        if self.settings.direct_course_queries:
+            from tronclass.direct_query import direct_course_lookup, VERSION
+            direct = direct_course_lookup(request.question,self.repository,request.student_id)
+            if direct is not None:
+                elapsed = time.perf_counter()-started
+                return AnswerResult(answer=direct['answer'],model='',elapsed_seconds=round(elapsed,3),
+                    context_sha256=sha256(serialize_snapshot(direct['records'])),prompt_sha256='',
+                    verification='程式直接查詢（未呼叫模型或 MCP）',focus=request.focus,
+                    sources=[{'tool':'local_repository','section':direct['dataset'],'course_id':r.get('course_id'),
+                              'id':r.get('course_id'),'title':r.get('name') or r.get('instructor_name')}
+                             for r in direct['records']],
+                    metadata={**self._metadata(request),'route':'direct_course_lookup','model_called':False,
+                              'mcp_called':False,'model_calls':0,'usage':None,'finish_reason':None,
+                              'direct_query_policy':VERSION,'reasoning_characters':None,
+                              'timing':{'preparation_seconds':round(elapsed,4),'model_request_seconds':None,
+                                        'total_seconds':round(elapsed,4)}})
         tracker = Progress(progress, started)
         try:
             return asyncio.run(self._answer_mcp(request, started, tracker))

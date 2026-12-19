@@ -584,3 +584,15 @@ SQLite 連線使用 `mode=ro`、參數化查詢。課程依 mock schema 的 `stu
 送出問題後，等待秒數由瀏覽器持續更新，不必等模型完成一個階段才刷新；切換到背景分頁後返回也會依實際經過時間更新。狀態列顯示目前階段，完成與失敗後停止等待計時，最終耗時以後端紀錄為準。等待計時不是模型進度百分比或伺服器存活檢查。
 
 目前模型請求為非串流，無法得知單次請求生成中的即時 token。每次模型請求完成後，畫面只累加服務實際回報的輸入／輸出 token，並提示本次請求尚待回報；未提供用量時不估算、不以零代替。
+
+### 思考建議與免 AI 的課程查詢
+
+目前只為 Qwen3.8 27B 與 GLM4.7 Flash 提供思考建議。每次送出問題時由程式規則判斷單項查詢、一般問答或複雜工作，不多呼叫一個 AI 分類器。Qwen 對應 low／medium／xhigh；GLM 對應 off／on，不能假裝 GLM 有細分努力值或 Qwen 在 Workers AI 有 off。這是啟發式建議，尚未實測證明最佳速度或正確率。
+
+側邊欄勾選「依問題自動套用思考建議」後，僅在該輪需要模型時套用，結果下方保留建議與實際套用紀錄；未勾選時保留手動思考設定。自訂遠端模型名稱須先在「思考能力對應的模型種類」指定實際底層種類，未指定不猜測；此選項不會切換遠端模型，也不驗證伺服器版本是否支援參數。若服務不支援會照常報錯，不自動改模型或重試。
+
+勾選「簡單課程資訊直接查詢（免 AI 與 MCP）」後，可直接問「我有哪些課程？」「資料結構的教室在哪裡？」「資料結構的授課老師是誰？」。這些精確問句以既有學生可見資料庫直接回答，不呼叫模型或 MCP。相關更動公告可能影響欄位時會退回原流程；作業期限、資料修改、模糊追問與複合問題仍走原流程。直接查詢可在未完成模型連線設定時使用；其他問題會提示先連線。
+
+CLI 可用 TRONCLASS_AUTO_THINKING=true、TRONCLASS_THINKING_PROFILE=qwen3.8-27b 或 glm-4.7-flash，以及 TRONCLASS_DIRECT_COURSE_QUERIES=true；預設保持手動設定與既有流程。詳見 docs/ai-mcp-routing-audit.md。
+
+模型參數依據：[Cloudflare Qwen3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)、[Cloudflare GLM4.7 Flash](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/)。GLM 沿用既有 adapter 的 chat_template_kwargs.enable_thinking；本次只以本機假 HTTP 驗證送出內容，沒有真實服務驗收。
