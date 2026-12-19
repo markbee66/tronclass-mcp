@@ -1,6 +1,7 @@
 """Choose course-data tools with the model, then answer from their results."""
 
 import json
+from datetime import datetime, timedelta
 import asyncio
 import time
 import re
@@ -575,7 +576,12 @@ class CourseAssistant(System1Assistant):
         if calls:
             progress.done(failed=[call['tool'] for call in evidence['calls'] if call['status'] == 'failed'])
 
-        context = serialize_snapshot({"courses": courses, "tool_results": tool_results, 'updates':updates,
+        reference_day = datetime.fromisoformat(request.reference_time).date()
+        context = serialize_snapshot({"calendar_reference": {
+                                          "today": reference_day.isoformat(),
+                                          "yesterday": (reference_day - timedelta(days=1)).isoformat(),
+                                          "tomorrow": (reference_day + timedelta(days=1)).isoformat()},
+                                      "courses": courses, "tool_results": tool_results, 'updates':updates,
                                       'execution_context':execution_context, 'evidence':evidence})
         failed = any(call['status'] == 'failed' for call in evidence['calls'])
         literal_answer = None if updates or failed else (render_quoted_notice(request.question, tool_results)
@@ -597,6 +603,7 @@ class CourseAssistant(System1Assistant):
         elif calls:
             # ---- Answering: answer -> program check -> reviewer agent -> one revision -> program check -> adopt.
             answer_instructions = (f"{prompt.strip()}\n\n{ANSWER_PROMPT}\n\n本次情境時間：{request.reference_time}"
+                                   f"\n依 calendar_reference 核對今天／昨天／明天；早於情境時間的期限應標為已逾期，不能當作今天截止。公告提及但作業清單無對應項目的要求可另列為待確認提醒，不得宣稱已有作業繳交狀態。"
                                    f"\n\n本輪已驗證的對話焦點（限定回答對象，不擴大範圍）：{serialize_snapshot(focus)}"
                                    f"\n{data_block('course_data', context)}")
             answer_messages = [{"role": "system", "content": answer_instructions}, *conversation]

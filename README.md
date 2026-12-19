@@ -574,3 +574,7 @@ SQLite 連線使用 `mode=ro`、參數化查詢。課程依 mock schema 的 `stu
 每次查詢建立並關閉唯讀連線，不共用跨執行緒 SQLite 物件。聊天與測試都從資料庫產生 context，不使用可能過期或含未遮蔽欄位的 `all_data_for_prompt.md`。
 
 模型介面依 [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)；介面測試使用 [Streamlit AppTest](https://docs.streamlit.io/develop/api-reference/app-testing/st.testing.v1.apptest)。
+
+### 待完成作業查詢
+
+「我要完成甚麼作業」「我今天要完成哪些作業」屬於查詢，不會因此載入可編輯狀態或寫入工具指示。明確要求標記完成、新增或更新待辦時仍保留原有寫入檢查。回答模型會收到情境日期對應的今天、昨天與明天作為核對依據；公告提及但作業清單沒有對應項目的要求，應另列為待確認提醒，不推定其繳交狀態。此改善不省略課程資料或關閉複雜問題的審查。
