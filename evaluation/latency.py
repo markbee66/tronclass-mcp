@@ -36,7 +36,6 @@ from tronclass.database import DataError
 from tronclass.factory import create_backend
 from tronclass.llm import ModelError, NoRedirect
 from tronclass.mcp_bridge import McpGateway
-from tronclass.system1 import is_pure_greeting
 
 TOOL_SETS = {
     "preparation": [("courses", {"course_id": None}), ("assignments", {"course_id": None}),
@@ -122,7 +121,7 @@ def measure(backend, settings, scenario, native=False):
     question, history = SCENARIOS[scenario]
     request = AnswerRequest(question, settings.student_id, settings.reference_time, history=list(history))
     row = {"scenario": scenario, "thinking": settings.thinking, "status": "ok",
-           "api": "native" if native and not is_pure_greeting(question, history) else "v1"}
+           "api": "native" if native else "v1"}
     started = time.perf_counter()
     if row["api"] == "native":
         return {**row, **measure_native(backend, settings, request, started)}

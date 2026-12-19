@@ -29,10 +29,11 @@ from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded
                                       clarification_answer, mutation_requested, parse_actions, saved_update_receipt,
                                       verify_actions, verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
 from tronclass import review
+from tronclass.review_policy import POLICY_VERSION, answer_review_policy, plan_review_policy
 from tronclass.review import (ANSWER_CODES, ANSWER_REVIEW_SCHEMA, ANSWER_REVISION, PLAN_CODES, PLAN_REVIEW_SCHEMA,
                               PLAN_REVISION, UNAVAILABLE_NOTE, Handoffs, answer_review_messages, parse_review,
                               plan_review_messages, revision_messages, shown)
-from tronclass.system1 import System1Assistant, is_pure_greeting
+from tronclass.system1 import System1Assistant
 from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus, focus_from_task_updates
 
 
@@ -132,7 +133,7 @@ def prompt_fingerprint(settings: Settings) -> str:
                   + CATALOG_FORMAT + ACTION_INSTRUCTIONS + WRITE_CONTRACT_VERSION
                   + serialize_snapshot(TOOL_DESCRIPTIONS) + serialize_snapshot(query_plan_schema([]))
                   + review.PLAN_REVIEW_PROMPT + review.ANSWER_REVIEW_PROMPT + PLAN_REVISION + ANSWER_REVISION
-                  + serialize_snapshot([PLAN_REVIEW_SCHEMA, ANSWER_REVIEW_SCHEMA]))
+                  + serialize_snapshot([PLAN_REVIEW_SCHEMA, ANSWER_REVIEW_SCHEMA]) + POLICY_VERSION)
 
 
 UNSUPPORTED_REPLY = ('規劃模型的直接回覆寫了課程期限或分數，但本輪沒有查詢任何課程資料，已攔截，未顯示該回覆。'
@@ -217,8 +218,6 @@ class CourseAssistant(System1Assistant):
 
     def answer(self, request: AnswerRequest, progress=None) -> AnswerResult:
         started = time.perf_counter()
-        if is_pure_greeting(request.question, request.history):
-            return super().answer(request, progress)
         if not request.question.strip():
             raise ValueError("問題不能為空白。")
         if request.student_id != self.settings.student_id:
@@ -426,9 +425,16 @@ class CourseAssistant(System1Assistant):
         first = handoffs.add('plan', 1, 'planner', input_value=messages, output=completion.text,
                              decision='accepted', reason='程式核對與查核代理都沒有發現問題，採用原方案。')
         findings, recall_decision = check_plan(original, 'check')
+        review_policy = {'plan': plan_review_policy(
+            request.question, courses, original['calls'], history=request.history, actions=original['actions'],
+            writing=editable_state is not None, findings=findings), 'answer': None}
+        # A deterministic rejection already supplies the repair instructions.
+        # Do not ask a model to repeat that diagnosis; answer review remains required.
+        if findings and all(item['code'] == 'unsupported_reply' and item['revisable'] for item in findings):
+            review_policy['plan'] = {'required': False, 'reason': 'program_rejection'}
         needs_student = any(not item['revisable'] for item in findings)
         decided = needs_student or recall_decision is not None or (missing_only and not original['actions'])
-        agent = [] if decided else await judge('plan', plan_review_messages(
+        agent = [] if decided or not review_policy['plan']['required'] else await judge('plan', plan_review_messages(
             conversation, completion.text, {'entity_catalog': entities, 'previous_focus': previous_focus,
                                             'saved_plans': plan_index(request.saved_plans),
                                             **({'learning_state': editable_state} if editable_state else {})},
@@ -468,6 +474,8 @@ class CourseAssistant(System1Assistant):
             handoffs.add('plan', 2, 'planner', input_value=revision_input,
                          output=revised_completion.text if revised_completion else None, findings=revised_findings,
                          decision=second, reason=reason)
+        elif not review_policy['plan']['required']:
+            first.update(decision='accepted_without_review', reason='明確的簡單唯讀查詢，通過程式核對，略過模型審查。')
 
         calls, answer = adopted['calls'], adopted['reply']
         show_identifiers, recall_ref, actions = adopted['show_identifiers'], adopted['recall_ref'], adopted['actions']
@@ -609,7 +617,8 @@ class CourseAssistant(System1Assistant):
             first = handoffs.add('answer', 1, 'answerer', input_value=answer_messages, output=answer,
                                  decision='accepted', reason='程式核對與查核代理都沒有發現問題，採用原回答。')
             truncated = completion.metadata.get('finish_reason') == 'length'
-            agent = [] if truncated else await judge('answer', answer_review_messages(
+            review_policy['answer'] = answer_review_policy(review_policy['plan'], tool_results, problems)
+            agent = [] if truncated or not review_policy['answer']['required'] else await judge('answer', answer_review_messages(
                 conversation, answer, context, problems, request.reference_time), ANSWER_REVIEW_SCHEMA, ANSWER_CODES)
             first['findings'] = shown(problems + agent)
             if truncated:
@@ -643,6 +652,8 @@ class CourseAssistant(System1Assistant):
                 handoffs.add('answer', 2, 'answerer', input_value=revision_input,
                              output=revised_completion.text if revised_completion else None,
                              findings=revised_problems, decision=second, reason=reason)
+            elif not review_policy['answer']['required']:
+                first.update(decision='accepted_without_review', reason='簡單查詢且未發現更正資料或程式核對問題，略過模型審查。')
 
         if recall_prefix:
             title = '依目前資料重新計算的新排程（不是先前的安排）' if recall['replan'] else '其他查詢'
@@ -692,6 +703,7 @@ class CourseAssistant(System1Assistant):
                 "save_checks": save_checks, "evidence": evidence, "recall": recall, "insufficient": insufficient,
                 "workload_period": period,
                 "collaboration": trace.steps, "handoffs": handoffs.records,
+                "review_policy": review_policy,
                 "revisions": sum(record['attempt'] == 2 for record in handoffs.records),
                 "clarification": ({"candidate_task_ids": [task['task_id'] for task in clarification.candidates]}
                                   if clarification else None),

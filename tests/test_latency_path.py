@@ -1,4 +1,4 @@
-"""Greeting fast path, timing evidence and Ollama thinking control."""
+"""Natural greetings, timing evidence and Ollama thinking control."""
 import csv
 import json
 
@@ -49,20 +49,14 @@ def ask(backend, question, history=()):
 @pytest.mark.parametrize("question", [
     "你好", "您好", "嗨", "hello", "Hello!", "  hi  ", "HEY", "哈囉～", "你好！", "嗨，你好", "早安。",
 ])
-def test_pure_greeting_skips_database_and_model(question):
+def test_pure_greeting_preserves_model_and_course_context(question):
     backend, client, repository = assistant()
     result = ask(backend, question)
-    assert client.calls == [] and repository.snapshots == 0
-    assert result.answer.strip() and "課業助理" in result.answer
-    assert result.model == ""
-    assert result.metadata["route"] == "greeting"
-    assert result.metadata["model_called"] is False
-    # No invented token usage, finish reason or model round trip.
-    assert result.metadata["usage"] is None
-    assert result.metadata["finish_reason"] is None
-    assert result.metadata["timing"]["model_request_seconds"] is None
-    assert result.metadata["timing"]["total_seconds"] >= 0
-    assert result.context_sha256 == "" and result.metadata["context_characters"] == 0
+    assert len(client.calls) == 1 and repository.snapshots == 1
+    assert result.answer == "模型回答"
+    assert result.metadata["model_called"] is True
+    assert result.metadata["route"] == "full"
+    assert result.metadata["timing"]["model_request_seconds"] >= 0
 
 
 @pytest.mark.parametrize("question", [
@@ -199,18 +193,18 @@ def test_evaluation_records_route_timing_and_unknown_usage(tmp_path):
     cases = [{"id": "greet", "question": "你好"}, {"id": "full", "question": "你好，幫我算各科成績"}]
     output = tmp_path / "latency.jsonl"
     assert run_cases(backend, backend.settings, cases, 1, output) == 0
-    assert len(client.calls) == 1
+    assert len(client.calls) == 2
     with output.with_suffix(".csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = {row["case_id"]: row for row in csv.DictReader(stream)}
-    assert rows["greet"]["route"] == "greeting" and rows["greet"]["model_called"] == "False"
-    assert rows["greet"]["model_request_seconds"] == "" and rows["greet"]["completion_tokens"] == ""
+    assert rows["greet"]["route"] == "full" and rows["greet"]["model_called"] == "True"
+    assert float(rows["greet"]["model_request_seconds"]) >= 0 and rows["greet"]["completion_tokens"] == ""
     assert rows["full"]["route"] == "full" and rows["full"]["model_called"] == "True"
     assert float(rows["full"]["model_request_seconds"]) >= 0
     assert rows["full"]["prompt_tokens"] == ""  # Not reported by the fake service: unknown.
     assert rows["full"]["thinking"] == "default"
 
 
-def test_ui_greeting_does_not_call_model_and_thinking_choice_reaches_backend(monkeypatch):
+def test_ui_greeting_calls_model_and_thinking_choice_reaches_backend(monkeypatch):
     import tronclass.llm
     calls, seen = [], []
 
@@ -229,15 +223,15 @@ def test_ui_greeting_does_not_call_model_and_thinking_choice_reaches_backend(mon
     assert not app.exception
     assert app.selectbox(key="thinking_ollama").value == "default"
     app.chat_input[0].set_value("你好").run()
-    assert not app.exception and calls == []
-    assert "課業助理" in app.session_state["messages"][-1]["content"]
-    assert any("未呼叫模型" in item.value for item in app.caption)
+    assert not app.exception and len(calls) == 1
+    assert "完整流程回答" in app.session_state["messages"][-1]["content"]
+    assert any("模型往返" in item.value for item in app.caption)
     app.chat_input[0].set_value("你好，幫我算各科成績").run()
-    assert len(calls) == 1 and seen[-1] == "default"
+    assert len(calls) == 2 and seen[-1] == "default"
     assert any("模型往返" in item.value for item in app.caption)
     app.selectbox(key="thinking_ollama").select("off").run()
     app.chat_input[0].set_value("資料結構作業三何時截止？").run()
-    assert not app.exception and len(calls) == 2 and seen[-1] == "off"
+    assert not app.exception and len(calls) == 3 and seen[-1] == "off"
 
 
 def test_manual_latency_script_reports_only_measurements(monkeypatch, capsys):
@@ -247,10 +241,10 @@ def test_manual_latency_script_reports_only_measurements(monkeypatch, capsys):
     monkeypatch.setattr(latency, "create_backend", lambda settings: backend)
     assert latency.main(["--thinking", "default", "--scenarios", "greeting", "follow_up"]) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [row["route"] for row in rows] == ["greeting", "full"]
-    assert rows[0]["model_called"] is False and rows[0]["model_request_seconds"] is None
+    assert [row["route"] for row in rows] == ["full", "full"]
+    assert rows[0]["model_called"] is True and rows[0]["model_request_seconds"] >= 0
     assert rows[1]["prompt_tokens"] is None and rows[1]["context_characters"] > 0
-    assert len(client.calls) == 1 and client.calls[0][1]["role"] == "user"
+    assert len(client.calls) == 2 and client.calls[0][1]["role"] == "user"
     assert "模型回答" not in json.dumps(rows, ensure_ascii=False)
 
 

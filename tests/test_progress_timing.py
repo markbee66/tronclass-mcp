@@ -94,7 +94,8 @@ def test_system1_reports_progress_without_changing_what_it_sends():
         ('context', 'start'), ('context', 'done'), ('answering', 'start'), ('answering', 'done')]
     greeting = []
     ask(Recording(), '你好', greeting.append, name='system1')
-    assert greeting == [] and len(sent) == 2
+    assert [(e['stage'], e['state']) for e in greeting] == [(e['stage'], e['state']) for e in events]
+    assert len(sent) == 3
 
 
 def test_chat_shows_the_failed_stage_instead_of_a_fixed_wait_estimate(monkeypatch):

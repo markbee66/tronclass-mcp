@@ -1,7 +1,6 @@
 """Single LLM + basic prompt + full student-visible data. No MCP or verifier.
 
-A standalone greeting is the only exception: it gets a fixed reply without
-reading course data or calling the model. Everything else keeps the full flow.
+Greetings retain the full model flow and student-visible context.
 """
 
 import re
@@ -82,20 +81,6 @@ class System1Assistant:
     def answer(self, request: AnswerRequest, progress=None) -> AnswerResult:
         """`progress` only observes the stages; the request sent to the model is unchanged."""
         started = time.perf_counter()
-        if is_pure_greeting(request.question, request.history):
-            total = time.perf_counter() - started
-            return AnswerResult(
-                answer=GREETING_REPLY, model="", elapsed_seconds=round(total, 3),
-                context_sha256="", prompt_sha256="", verification="不適用（寒暄快速回覆，未呼叫模型）",
-                metadata={
-                    **self._metadata(request),
-                    "route": "greeting", "model_called": False,
-                    "usage": None, "finish_reason": None, "reasoning_characters": None,
-                    "messages_sha256": None, "context_characters": 0,
-                    "timing": {"preparation_seconds": round(total, 4), "model_request_seconds": None,
-                               "total_seconds": round(total, 4)},
-                },
-            )
         tracker = Progress(progress, started)
         try:
             tracker.start('context')

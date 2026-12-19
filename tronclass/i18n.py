@@ -250,6 +250,8 @@ EN = {
     "規劃：輸出未完成，未交查核代理": "Plan: output incomplete, not sent for review",
     "規劃：查核代理未完成審查，只經程式核對": "Plan: reviewer agent did not finish, program check only",
     "規劃：程式核對與查核代理皆通過": "Plan: passed the program check and the reviewer agent",
+    "規劃：簡單查詢，僅經程式核對": "Plan: simple lookup, program check only",
+    "回答：簡單查詢，僅經程式核對": "Answer: simple lookup, program check only",
     "回答：與證據不一致，已攔截": "Answer: contradicted the data, blocked",
     "回答：無法確認，已改為詢問": "Answer: could not be confirmed, asked instead",
     "回答：已依查核意見修正並通過程式核對": "Answer: revised after review and passed the program check",
