@@ -15,7 +15,7 @@ AI and MCP solve different problems. A model interprets language and drafts expl
 | Task/progress/profile edits from forms | planner_ui.py and MCP write tools | No natural-language interpretation needed. Keep centralized authorization, validation, revision checks and atomic writes rather than duplicating write logic in UI. |
 | Natural-language edits | learning_actions.py, write_request.py | Model proposes structured intent; program verifies target and explicit values before writing. No automatic writes from inferred intent. |
 | Conflicting notices, cross-course explanation, open-ended learning questions | assistant.py and review flow | Keep evidence retrieval and model reasoning; quality/reviewer issues documented separately remain unresolved. |
-| Thinking advice | thinking_policy.py | New deterministic heuristic, no classifier-model request or MCP call. Web requests automatically apply the recommendation for the two declared model profiles unless manual override is selected. Unknown remote aliases still need a one-time family declaration. |
+| Thinking advice | thinking_policy.py | New deterministic heuristic, no classifier-model request or MCP call. Web requests automatically apply the recommendation for the two declared model profiles unless manual override is selected. The fixed remote model uses its developer-configured Qwen3.8 27B profile without user selection; unknown local aliases still need a family declaration. |
 
 ## What the new direct path does not bypass
 

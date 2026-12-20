@@ -46,6 +46,7 @@ def test_remote_model_is_read_only_and_ignores_environment(monkeypatch):
     widget(app, "selectbox", "Ollama 連線方式").select("遠端 Ollama API").run()
     assert not any(item.label == "模型名稱" for item in app.text_input)
     assert not any(item.label == "從模型清單選擇" for item in app.selectbox)
+    assert not any(item.key == "thinking_model_profile" for item in app.selectbox)
     assert any("tronclass-system1:latest" in item.value for item in app.markdown)
 
 
@@ -352,3 +353,18 @@ def test_ui_rejects_unsafe_connection_before_settings_or_network(url, caplog):
     assert "private-fixture.invalid" not in str(app.session_state["conversation_scope"])
     assert "fake-session-a" not in str([e.value for e in app.error])
     assert "private-fixture.invalid" not in caplog.text
+
+
+def test_remote_fixed_model_automatically_applies_thinking_profile(model_server):
+    url, state = model_server
+    app = remote_app(url)
+    widget(app, "button", "檢查連線").click().run()
+    state["body"]["choices"][0]["message"]["content"] = json.dumps({
+        "calls": [{"tool": "courses", "course_id": "C01"}], "reply": ""})
+    app.chat_input[0].set_value("資料結構的助教是誰？").run()
+    assert not app.exception
+    payloads = [body for path, body in state["requests"] if path == "/v1/chat/completions"]
+    assert payloads
+    assert all(body.get("reasoning_effort") == "low" for body in payloads)
+    result = app.session_state["records"][-1]["result"]
+    assert result["metadata"]["thinking_advice"]["applied"] is True

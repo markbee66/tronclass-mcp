@@ -521,7 +521,9 @@ def main():
                                     help=tr("模型預設沿用伺服器設定；關閉、低、中與最高需模型服務支援。"))
             st.caption(tr("Qwen3.8 的模型預設為 xhigh；降低思考強度不保證整體回答更快。"))
         thinking_profile = ''
-        if provider == 'ollama' and model not in MODELS:
+        if provider == 'ollama' and remote:
+            thinking_profile = config.REMOTE_OLLAMA_THINKING_PROFILE
+        elif provider == 'ollama' and model not in MODELS:
             profiles = {'':'未指定模型種類','qwen3.8-27b':'Qwen3.8 27B','glm-4.7-flash':'GLM4.7 Flash'}
             thinking_profile = st.selectbox(tr('思考能力對應的模型種類'),list(profiles),
                 format_func=lambda key: tr(profiles[key]),key='thinking_model_profile')
