@@ -16,6 +16,10 @@ LANGUAGE_PATH = (
 )
 
 EN = {
+    "手動覆寫思考程度": "Override thinking manually",
+    "預設依問題自動選擇思考程度；簡單課程資訊會自動直接查詢，不需要勾選。": "Thinking is selected automatically by default; simple course facts use direct lookup automatically. No opt-in is needed.",
+    "尚未確認底層模型種類，暫時沿用原思考設定；請在連線資料確認一次模型種類。": "Model family is unconfirmed; keeping existing thinking settings. Confirm the model family once in connection settings.",
+
     "本輪免模型，未套用": "No model needed; not applied",
     "自動模式（需要模型時套用）": "Auto mode (applied if a model is needed)",
     "這個問題需要模型，請先完成連線設定。": "This question requires a model. Complete the connection settings first.",

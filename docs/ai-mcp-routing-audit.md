@@ -7,7 +7,7 @@ AI and MCP solve different problems. A model interprets language and drafts expl
 | Work | Current implementation | Decision |
 | --- | --- | --- |
 | Browse course data | app.py render_data, CourseRepository | Already plain program/database access; no AI needed. |
-| Exact course list, classroom, instructor chat questions | direct_query.py, optional direct_course_queries | New opt-in path reads the existing student-scoped read-only repository and renders fields directly. Zero model and MCP calls on that answer path. Possible room/instructor change notices, ambiguous names, compound requests and unsupported questions fall back. |
+| Exact course list, classroom, instructor chat questions | direct_query.py, optional direct_course_queries | New default web path reads the existing student-scoped read-only repository and renders fields directly. Zero model and MCP calls on that answer path. Possible room/instructor change notices, ambiguous names, compound requests and unsupported questions fall back. |
 | Date comparisons and relative dates | assistant.py calendar_reference and program checks | Program supplies reference dates. Announcements can override raw fields, so a general deadline question is not reduced to raw SQL date lookup. |
 | Available-time arithmetic, dependency-aware task sorting | planning.py build_plan; planner_ui.py task_plan form | Already deterministic. Form execution does not need an LLM. Keep MCP as the shared tool interface used by UI and chat; removing it is not the main latency opportunity. |
 | Workload/capacity checks | workload.py workload_analysis, workload_overview form | Already deterministic and rendered without an answer-model rewrite. Chat may still use an LLM to interpret the request. |
@@ -15,7 +15,7 @@ AI and MCP solve different problems. A model interprets language and drafts expl
 | Task/progress/profile edits from forms | planner_ui.py and MCP write tools | No natural-language interpretation needed. Keep centralized authorization, validation, revision checks and atomic writes rather than duplicating write logic in UI. |
 | Natural-language edits | learning_actions.py, write_request.py | Model proposes structured intent; program verifies target and explicit values before writing. No automatic writes from inferred intent. |
 | Conflicting notices, cross-course explanation, open-ended learning questions | assistant.py and review flow | Keep evidence retrieval and model reasoning; quality/reviewer issues documented separately remain unresolved. |
-| Thinking advice | thinking_policy.py | New deterministic heuristic, no classifier-model request or MCP call. Manual controls remain available; optional auto mode maps only to two declared model profiles. |
+| Thinking advice | thinking_policy.py | New deterministic heuristic, no classifier-model request or MCP call. Web requests automatically apply the recommendation for the two declared model profiles unless manual override is selected. Unknown remote aliases still need a one-time family declaration. |
 
 ## What the new direct path does not bypass
 

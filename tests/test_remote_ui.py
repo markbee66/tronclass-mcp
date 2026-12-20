@@ -36,7 +36,7 @@ def test_page_opens_on_remote_ollama_without_contacting_anything(model_server, m
     assert app.selectbox(key="ollama_mode").value == "遠端 Ollama API"
     assert widget(app, "text_input", "API base URL").value == ""
     assert widget(app, "text_input", "API key").value == ""
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert state["requests"] == []
 
 
@@ -54,13 +54,13 @@ def test_missing_required_model_is_error_without_fallback(model_server, availabl
     url, state = model_server
     state["models_body"] = {"data": available}
     app = remote_app(url)
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     app.session_state["failed_question"] = "previous question"
     widget(app, "button", "檢查連線").click().run()
     assert any(config.REMOTE_OLLAMA_MODEL in e.value and "缺少" in e.value for e in app.error)
     assert not app.session_state["ollama_connected"]
     assert app.session_state["ollama_models"] == []
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert widget(app, "button", "重新送出上一題").disabled
     assert [path for path, _ in state["requests"]] == ["/v1/models"]
     assert not any(item.label == "從模型清單選擇" for item in app.selectbox)
@@ -74,7 +74,7 @@ def test_developer_model_setting_is_single_source_and_invalidates_connection(mod
     app.run()
     assert not app.session_state["ollama_connected"]
     assert app.session_state["ollama_models"] == []
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert any(config.REMOTE_OLLAMA_MODEL in item.value for item in app.markdown)
     state["models_body"] = {"data": [{"id": config.REMOTE_OLLAMA_MODEL}]}
     widget(app, "button", "檢查連線").click().run()
@@ -177,7 +177,7 @@ def test_remote_ui_requires_key_and_displays_safe_errors(model_server, caplog):
     url, state = model_server
     app = remote_app(url, "")
     widget(app, "button", "檢查連線").click().run()
-    assert not state["requests"] and app.chat_input[0].disabled
+    assert not state["requests"] and not app.chat_input[0].disabled
     assert any("API key" in error.value for error in app.error)
     widget(app, "text_input", "API key").set_value("fake-session-a").run()
     state["status"] = 401
@@ -347,7 +347,7 @@ def test_batch_results_hide_explicit_credentials_and_endpoint(model_server, tmp_
 def test_ui_rejects_unsafe_connection_before_settings_or_network(url, caplog):
     app = remote_app(url)
     widget(app, "button", "檢查連線").click().run()
-    assert app.error and app.chat_input[0].disabled and not app.exception
+    assert app.error and not app.chat_input[0].disabled and not app.exception
     assert "fake-session-a" not in str(app.session_state["conversation_scope"])
     assert "private-fixture.invalid" not in str(app.session_state["conversation_scope"])
     assert "fake-session-a" not in str([e.value for e in app.error])

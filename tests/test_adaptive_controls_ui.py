@@ -10,7 +10,7 @@ def test_direct_lookup_can_be_enabled_without_a_model_connection(monkeypatch):
     monkeypatch.setattr(tronclass.llm,'create_model_client',lambda *args,**kwargs: Forbidden())
     app=AppTest.from_file(str(ROOT/'app.py'),default_timeout=20).run()
     app.selectbox(key='ollama_mode').select('本機 Ollama').run()
-    app.checkbox(key='direct_course_queries').check().run()
+    assert not any(x.key in {'direct_course_queries','auto_thinking'} for x in app.checkbox)
     assert not app.chat_input[0].disabled
     app.chat_input[0].set_value('我有哪些課程？').run()
     assert not app.exception
@@ -35,10 +35,26 @@ def test_auto_thinking_control_applies_per_turn_and_displays_saved_advice(monkey
     monkeypatch.setattr(tronclass.llm,'create_model_client',lambda settings,**kwargs: Model(settings))
     app=AppTest.from_file(str(ROOT/'app.py'),default_timeout=20).run()
     app.selectbox(key='ollama_mode').select('本機 Ollama').run()
-    app.checkbox(key='auto_thinking').check().run()
-    app.chat_input[0].set_value('資料結構的教室在哪裡？').run()
+    assert not any(x.key in {'direct_course_queries','auto_thinking'} for x in app.checkbox)
+    app.chat_input[0].set_value('資料結構的助教是誰？').run()
     assert not app.exception
     assert observed==['low','low']
     result=app.session_state['records'][-1]['result']
     assert result['metadata']['thinking_advice']['applied'] is True
     assert any('思考建議' in x.value for x in app.caption)
+
+
+def test_missing_connection_allows_direct_lookup_but_blocks_model_questions(monkeypatch):
+    import tronclass.llm
+    calls=[]
+    class Forbidden:
+        def complete(self,*args,**kwargs):
+            calls.append(1)
+            raise AssertionError('No unconfigured model request allowed')
+    monkeypatch.setattr(tronclass.llm,'create_model_client',lambda *args,**kwargs: Forbidden())
+    app=AppTest.from_file(str(ROOT/'app.py'),default_timeout=20).run()
+    app.selectbox(key='ollama_mode').select('本機 Ollama').run()
+    app.chat_input[0].set_value('請比較所有課程的期限與學習負擔').run()
+    assert not app.exception and not calls
+    assert any('這個問題需要模型' in x.value for x in app.warning)
+    assert not app.session_state['records']

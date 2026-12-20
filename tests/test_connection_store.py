@@ -306,7 +306,7 @@ def test_failed_save_reports_safe_warning_and_keeps_input(fake_protection, monke
 def test_startup_skips_incomplete_or_unsafe_saved_connection(fake_protection, saved_model_service, url, key):
     connection_store.save_connection(url, key)
     app = new_app()
-    assert not app.exception and app.chat_input[0].disabled
+    assert not app.exception and not app.chat_input[0].disabled
     assert saved_model_service["calls"] == []
 
 
@@ -320,7 +320,7 @@ def test_failed_startup_check_waits_for_manual_retry(fake_protection, saved_mode
     app = new_app()
     assert not app.exception and app.error
     assert not app.session_state["ollama_connected"]
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert len(saved_model_service["calls"]) == 1
     assert KEY not in str([item.value for item in app.error])
     assert URL not in str([item.value for item in app.error])
