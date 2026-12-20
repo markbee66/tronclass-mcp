@@ -710,7 +710,7 @@ def main():
                 st.markdown(question)
             if not model_ready:
                 from tronclass.direct_query import direct_course_lookup
-                if direct_course_lookup(question,CourseRepository(settings.db_path),settings.student_id) is None:
+                if direct_course_lookup(question,CourseRepository(settings.db_path),settings.student_id,settings.reference_time) is None:
                     st.warning(tr('這個問題需要模型，請先完成連線設定。'))
                     st.stop()
             status_message = (tr("正在等待 Workers AI 回應…單次請求逾時設定 {seconds:g} 秒。", seconds=settings.timeout_seconds)

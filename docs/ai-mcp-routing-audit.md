@@ -19,7 +19,9 @@ AI and MCP solve different problems. A model interprets language and drafts expl
 
 ## What the new direct path does not bypass
 
-The direct path uses the same CourseRepository enrollment filtering, parameterized queries and read-only SQLite connections. It never handles grades, deadline reconciliation, writes, greetings or context-dependent questions. It records model_called=false, mcp_called=false, zero model requests, null token usage and local repository sources. It does not fabricate an independent-review approval.
+The direct path uses the same CourseRepository enrollment filtering, parameterized queries and read-only SQLite connections. Explicit pending assignment lists use one snapshot of courses, assignments, submissions and announcements. The shared homework facts code checks deadline overrides against the reference time. Unresolved dates and unknown submissions remain separate. This list does not infer personal progress or generate a schedule.
+
+Grades, individual deadline questions, writes, greetings and context-dependent questions keep their existing flows. Direct answers record model_called=false, mcp_called=false, zero model requests, null token usage and local repository sources. They do not claim independent review.
 
 The Streamlit page may still use local MCP for other widgets during its normal startup/reruns. The zero-MCP claim is scoped to the direct answer path, not the entire application process.
 

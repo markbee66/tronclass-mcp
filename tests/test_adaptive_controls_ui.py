@@ -19,6 +19,11 @@ def test_direct_lookup_can_be_enabled_without_a_model_connection(monkeypatch):
     assert result['metadata']['mcp_called'] is False
     assert '資料結構' in result['answer']
     assert any('程式直接查詢' in x.value for x in app.caption)
+    app.chat_input[0].set_value('我今天要完成什麼作業？').run()
+    assert not app.exception
+    result = app.session_state['records'][-1]['result']
+    assert result['metadata']['model_called'] is False
+    assert '未繳 8' in result['answer']
 
 
 def test_auto_thinking_control_applies_per_turn_and_displays_saved_advice(monkeypatch):
