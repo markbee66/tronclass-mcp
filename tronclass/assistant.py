@@ -36,7 +36,7 @@ from tronclass.review_policy import POLICY_VERSION, answer_review_policy, plan_r
 from tronclass.review import (ANSWER_CODES, ANSWER_REVIEW_SCHEMA, ANSWER_REVISION, PLAN_CODES, PLAN_REVIEW_SCHEMA,
                               PLAN_REVISION, UNAVAILABLE_NOTE, Handoffs, answer_review_messages, parse_review,
                               plan_review_messages, revision_messages, shown)
-from tronclass.system1 import System1Assistant
+from tronclass.system1 import System1Assistant, is_pure_greeting
 from tronclass.dialogue import EMPTY_FOCUS, FOCUS_SCHEMA, FOCUS_INSTRUCTIONS, resolve_focus, validate_focus, focus_from_task_updates
 
 
@@ -319,6 +319,10 @@ class CourseAssistant(System1Assistant):
                         f"\n{data_block('saved_plans', plan_index(request.saved_plans))}"
                         f"\n{data_block('execution_context', execution_context)}"
                         f"\n\n請依照此 JSON Schema 輸出\n{serialize_snapshot(schema)}")
+        greeting = is_pure_greeting(request.question)
+        if greeting:
+            schema['properties'].pop('recall_plan_ref', None)
+            instructions += '\n本輪只有寒暄，不要求回顧排程。省略 recall_plan_ref，不可填 0。自然回應，可查詢有依據的課程提醒。'
         messages = [{"role": "system", "content": instructions}, *conversation]
         message_hashes = []
         progress.done()
@@ -417,6 +421,9 @@ class CourseAssistant(System1Assistant):
                 found = reply_findings(plan['reply'], entities)
             else:
                 found = []
+            if greeting and plan['recall_ref'] is not None:
+                found.append(dict(code='unexpected_recall', source='program', revisable=True,
+                                  detail='本輪只是寒暄，請省略 recall_plan_ref，自然回應或查詢課程提醒。'))
             if editable_state is not None and re.search(r'自評|learning_profile', request.question):
                 explicit = profile_request_values(request.question)
                 complete = all(len(explicit[field]) == 1 for field in ('level', 'target_level'))
@@ -503,7 +510,9 @@ class CourseAssistant(System1Assistant):
         focus = resolve_focus(adopted['plan'], previous_focus, entities)
         updates, save_checks, clarification, recall, recall_prefix, insufficient = [], [], None, None, '', None
         if plan_blocked:
-            if any(f['code'] == 'missing_profile_save' for f in findings):
+            if any(f['code'] == 'unexpected_recall' for f in findings + revised_findings):
+                answer = '模型誤將問候當成排程回顧，已攔截這次回覆。請重新送出。'
+            elif any(f['code'] == 'missing_profile_save' for f in findings):
                 answer = '本輪未取得可執行的自評保存操作，尚未保存任何變更。請確認自評項目名稱、類別與所屬課程後重新送出。'
             elif any(f['code'] == 'missing_announcement_evidence' for f in findings):
                 answer = ('本輪尚未查得判斷引文是否為正式公告所需的公告來源，已攔截無來源的回答。'
