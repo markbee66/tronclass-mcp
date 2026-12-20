@@ -211,10 +211,15 @@ def parse_plan(text: str, allowed_courses: set[str], allowed_tools=None) -> tupl
     return validated, "" if validated else reply.strip()
 
 
+class ModelRequired(ModelError):
+    pass
+
+
 class CourseAssistant(System1Assistant):
     """Reuse shared settings, metadata and the deterministic opening greeting."""
 
-    def __init__(self, settings, repository=None, client=None, *, mcp_host=None):
+    def __init__(self, settings, repository=None, client=None, *, mcp_host=None, direct_only=False):
+        self.direct_only = direct_only
         super().__init__(settings, repository=repository, client=client)
         self.mcp_host = mcp_host if mcp_host is not None else McpHost(settings)
 
@@ -231,23 +236,6 @@ class CourseAssistant(System1Assistant):
             if message.get("role") not in {"user", "assistant"} or not isinstance(message.get("content"), str):
                 raise ValueError("對話歷史只能包含 user/assistant 文字訊息。")
         validate_saved_plans(request.saved_plans)
-        if self.settings.direct_course_queries:
-            from tronclass.direct_query import direct_course_lookup, VERSION
-            direct = direct_course_lookup(request.question,self.repository,request.student_id,request.reference_time)
-            if direct is not None:
-                elapsed = time.perf_counter()-started
-                return AnswerResult(answer=direct['answer'],model='',elapsed_seconds=round(elapsed,3),
-                    context_sha256=sha256(serialize_snapshot(direct['records'])),prompt_sha256='',
-                    verification='程式直接查詢（未呼叫模型或 MCP）',focus=request.focus,
-                    sources=[{'tool':'local_repository','section':direct['dataset'],'course_id':r.get('course_id'),
-                              'id':r.get('assignment_id') or r.get('course_id'),'title':r.get('title') or r.get('name') or r.get('instructor_name')}
-                             for r in direct['records']],
-                    metadata={**self._metadata(request),'route':'direct_course_lookup','model_called':False,
-                              'mcp_called':False,'model_calls':0,'usage':None,'finish_reason':None,
-                              **({'homework_facts': direct['homework_facts']} if 'homework_facts' in direct else {}),
-                              'direct_query_policy':VERSION,'reasoning_characters':None,
-                              'timing':{'preparation_seconds':round(elapsed,4),'model_request_seconds':None,
-                                        'total_seconds':round(elapsed,4)}})
         tracker = Progress(progress, started)
         try:
             return asyncio.run(self._answer_mcp(request, started, tracker))
@@ -275,6 +263,30 @@ class CourseAssistant(System1Assistant):
         reviewer = review.reviewer_for(self.client)
         context_tools = RoleGateway(gateway, 'context', trace)
         course_data = await context_tools.call("courses", {"course_id": None})
+        if self.settings.direct_course_queries:
+            from tronclass.direct_query import direct_course_lookup, VERSION, DirectReader
+            reader = DirectReader(RoleGateway(gateway, 'retriever', trace))
+            direct = await direct_course_lookup(request.question, course_data['records'], reader, request.reference_time)
+            if direct is not None:
+                evidence = [{**course_data, 'tool': 'courses'}, *reader.results]
+                elapsed = time.perf_counter()-started
+                calls = [{'tool': step['tool'], 'course_id': None, **step['summary']['input']}
+                         for step in trace.steps if step.get('tool')]
+                return AnswerResult(answer=direct['answer'],model='',elapsed_seconds=round(elapsed,3),
+                    context_sha256=sha256(serialize_snapshot(evidence)),prompt_sha256='',
+                    verification='程式直接查詢（經 MCP，未呼叫模型）',tool_calls=calls,focus=request.focus,
+                    sources=[{'tool':'course_work' if direct['dataset']=='assignments' else direct['dataset'],'section':direct['dataset'],'course_id':r.get('course_id'),
+                              'id':r.get('assignment_id') or r.get('course_id'),'title':r.get('title') or r.get('name') or r.get('instructor_name')}
+                             for r in direct['records']],
+                    metadata={**self._metadata(request),'route':'direct_course_lookup','model_called':False,
+                              'mcp_called':True,'mcp':gateway.metadata(),'collaboration':trace.steps,
+                              'tool_results':evidence,'model_calls':0,'usage':None,'finish_reason':None,
+                              **({'homework_facts': direct['homework_facts']} if 'homework_facts' in direct else {}),
+                              'direct_query_policy':VERSION,'reasoning_characters':None,
+                              'timing':{'preparation_seconds':round(elapsed,4),'model_request_seconds':None,
+                                        'total_seconds':round(elapsed,4)}})
+        if self.direct_only:
+            raise ModelRequired('這個問題需要模型，請先完成連線設定。')
         courses = [{"course_id": row["course_id"], "name": row["name"]} for row in course_data["records"]]
         available_tools = {name: tool for name, tool in gateway.tools.items() if name in TOOL_DESCRIPTIONS}
         # The query schema already defines every allowed argument. Keep all tool

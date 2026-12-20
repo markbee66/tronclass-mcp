@@ -7,7 +7,7 @@ AI and MCP solve different problems. A model interprets language and drafts expl
 | Work | Current implementation | Decision |
 | --- | --- | --- |
 | Browse course data | app.py render_data, CourseRepository | Already plain program/database access; no AI needed. |
-| Exact course list, classroom, instructor chat questions | direct_query.py, optional direct_course_queries | New default web path reads the existing student-scoped read-only repository and renders fields directly. Zero model and MCP calls on that answer path. Possible room/instructor change notices, ambiguous names, compound requests and unsupported questions fall back. |
+| Exact course list, classroom, instructor chat questions | direct_query.py, optional direct_course_queries | The default web path uses student-scoped read-only MCP tools and renders fields without model calls. Possible room/instructor change notices, ambiguous names, compound requests and unsupported questions fall back. |
 | Date comparisons and relative dates | assistant.py calendar_reference and program checks | Program supplies reference dates. Announcements can override raw fields, so a general deadline question is not reduced to raw SQL date lookup. |
 | Available-time arithmetic, dependency-aware task sorting | planning.py build_plan; planner_ui.py task_plan form | Already deterministic. Form execution does not need an LLM. Keep MCP as the shared tool interface used by UI and chat; removing it is not the main latency opportunity. |
 | Workload/capacity checks | workload.py workload_analysis, workload_overview form | Already deterministic and rendered without an answer-model rewrite. Chat may still use an LLM to interpret the request. |
@@ -19,14 +19,21 @@ AI and MCP solve different problems. A model interprets language and drafts expl
 
 ## What the new direct path does not bypass
 
-The direct path uses the same CourseRepository enrollment filtering, parameterized queries and read-only SQLite connections. Explicit pending assignment lists use one snapshot of courses, assignments, submissions and announcements. The shared homework facts code checks deadline overrides against the reference time. Unresolved dates and unknown submissions remain separate. This list does not infer personal progress or generate a schedule.
+The chat lookup path uses the session MCP gateway with the context and read-only retriever roles. The server binds the student and reads assignments, submissions and notices in one course_work snapshot. Shared homework checks separate unknown submissions and uncertain deadlines. Duplicate assignments or inconsistent course scope stop the lookup. A failed MCP call never falls back to direct database access.
 
-Grades, individual deadline questions, writes, greetings and context-dependent questions keep their existing flows. Direct answers record model_called=false, mcp_called=false, zero model requests, null token usage and local repository sources. They do not claim independent review.
+For today's work, task_plan computes a separate suggestion from registered tasks, progress, goals and available time. Unregistered assignments are not scheduled automatically. A request for the pending list alone does not generate a plan. More complex prioritization, edits and contextual questions retain the model workflow.
 
-The Streamlit page may still use local MCP for other widgets during its normal startup/reruns. The zero-MCP claim is scoped to the direct answer path, not the entire application process.
+The answer records model_called=false, mcp_called=true, zero model requests, null token usage, tool results and their provenance. No independent AI review is claimed. The pre-existing data browser in the web app still reads a local snapshot separately.
 
-## Performance evidence and limits
+## Local measurements
 
-Offline regression tests use a forbidden model and forbidden MCP host to prove exact lookups make no such calls. This establishes eliminated requests, not live latency savings. No real service or VM was contacted for this change. Course metadata and write guards are retained; no input truncation, token cap, smaller default model or automatic retry was introduced.
+A prior chat log for 我今天要完成什麼作業 recorded 72.236 s including four model calls (72.1046 s). This is a historical example, not a controlled comparison. The following backend measurements used the sample course database, isolated planner storage, a real local stdio MCP server and a client that raises on any model request. The first call included MCP startup (1.538 s). Each subsequent row reports 20 warm measurements excluding browser rendering.
 
-The earlier Cloudflare/VM timings were different models and settings and are not controlled comparisons. Broad answer-quality defects, including count inconsistencies and reviewer false positives, are not declared fixed by these changes.
+| Question | MCP tools | Median | Maximum | Model calls |
+| --- | --- | ---: | ---: | ---: |
+| 我今天要完成什麼作業 | courses, course_work, task_plan | 29.7 ms | 32.8 ms | 0 |
+| 我還有什麼課程 | courses | 11.7 ms | 14.6 ms | 0 |
+| 我還有哪些作業沒交？ | courses, course_work | 23.7 ms | 26.6 ms | 0 |
+| 今天有哪些作業到期？ | courses, course_work | 22.7 ms | 25.5 ms | 0 |
+
+For presentation evidence, retain the actual before and after logs with route, tool names, model call count, reference time and elapsed time. Compare output correctness as well as latency. No remote model was contacted for this measurement.

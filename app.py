@@ -109,6 +109,8 @@ def run_summary(result):
     meta = result["metadata"]
     timing = meta.get("timing") or {}
     if meta.get("model_called") is False and meta.get('route') == 'direct_course_lookup':
+        if meta.get('mcp_called'):
+            return tr('程式直接查詢，經 MCP，未呼叫模型 · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
         return tr('程式直接查詢，未呼叫模型或 MCP · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
     if meta.get("model_called") is False:
         return tr("未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {seconds:.2f} 秒", seconds=result['elapsed_seconds'])
@@ -708,11 +710,7 @@ def main():
                                     saved_plans=saved_plans(latest_room["records"]))
             with st.chat_message("user"):
                 st.markdown(question)
-            if not model_ready:
-                from tronclass.direct_query import direct_course_lookup
-                if direct_course_lookup(question,CourseRepository(settings.db_path),settings.student_id,settings.reference_time) is None:
-                    st.warning(tr('這個問題需要模型，請先完成連線設定。'))
-                    st.stop()
+            from tronclass.assistant import CourseAssistant, ModelRequired
             status_message = (tr("正在等待 Workers AI 回應…單次請求逾時設定 {seconds:g} 秒。", seconds=settings.timeout_seconds)
                               if provider == "cloudflare_workers" else tr("處理中…"))
             status = st.status(status_message, expanded=True)
@@ -726,10 +724,16 @@ def main():
                         st.caption(tr('思考建議：{level}；{reason}；{applied}',level=advice['recommended'],
                             reason=tr(advice['reason']),applied=tr('自動模式（需要模型時套用）' if settings.auto_thinking else '保留手動設定')))
                     client = create_model_client(settings, api_key=api_key)
-                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request, progress=report)
+                    backend = (create_backend(settings, client=client, mcp_host=mcp_host) if model_ready else
+                               CourseAssistant(settings, client=client, mcp_host=mcp_host, direct_only=True))
+                    result = backend.answer(request, progress=report)
                     if 'thinking_advice' not in result.metadata and advice['supported']:
                         result = replace(result,metadata={**result.metadata,'thinking_advice':advice})
                 report.finish()
+            except ModelRequired as exc:
+                report.abort(str(exc))
+                st.warning(tr(str(exc)))
+                st.stop()
             except (ModelError, DataError, ValueError, OSError) as exc:
                 report.abort(str(exc))
                 st.session_state.failed_question = question

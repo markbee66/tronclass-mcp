@@ -1,10 +1,12 @@
-"""Exact course metadata lookups through the existing student-scoped repository."""
+"""Deterministic answers from read-only MCP results."""
 import re
 from datetime import datetime
 
 from tronclass.homework_facts import build_homework_facts
+from tronclass.plan_response import render_plan
+from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v2'
+VERSION = 'direct-course-lookup:v3'
 
 PENDING = re.compile(
     r'(?:我今天|今天我|今天|我)?還?(?:'
@@ -13,19 +15,19 @@ PENDING = re.compile(
     r'(?:有)?(?:什麼|哪些)(?:未繳交?|沒交|未完成)的?作業|未繳作業(?:清單)?)')
 
 
-def pending_list(repository, student_id, reference_time, today):
-    sections = ('courses', 'assignments', 'submissions', 'announcements')
-    data = repository.snapshot(student_id, sections=sections)
-    facts = build_homework_facts([{'tool': k, 'records': data[k]} for k in sections], reference_time)
+def pending_list(courses, assignments, reference_time, today):
+    facts = build_homework_facts([{'tool': 'course_work', 'records': assignments}], reference_time)
     if not facts:
         return None
-    names = {r['course_id']: r['name'] for r in data['courses']}
-    raw = {(r['course_id'], r['assignment_id']): r for r in data['assignments']}
-    notices = {(n['course_id'], n['announcement_id']): n for n in data['announcements']}
+    names = {r['course_id']: r['name'] for r in courses}
+    raw = {(r['course_id'], r['assignment_id']): r for r in assignments}
+    notices = {(n['course_id'], n['announcement_id']): n for a in assignments for n in a['announcements'] if n['course_id'] == a['course_id']}
+    if len(raw) != len(assignments) or any(cid not in names for cid, _ in raw):
+        raise ModelError('作業重複或課程範圍不一致，無法確認清單。')
     now = datetime.fromisoformat(reference_time)
     counts = facts['counts']
     lines = [f"截至 {now:%Y-%m-%d %H:%M}，課程作業未繳 {counts['unsubmitted']} 筆，繳交狀態不明 {counts['unknown']} 筆。",
-             '依繳交紀錄整理，未繳不一定代表沒做完。這份清單不含個人排程。']
+             '依繳交紀錄整理，未繳不一定代表沒做完。課程清單與個人待辦分開計算。']
     groups = {key: [] for key in ('今天到期', '已逾期', '期限待確認', '接下來到期', '繳交狀態不明')}
     records = []
     for item in facts['assignments']:
@@ -64,15 +66,24 @@ def pending_list(repository, student_id, reference_time, today):
     return {'answer': '\n\n'.join(lines), 'dataset': 'assignments', 'records': records, 'homework_facts': facts}
 
 
-def direct_course_lookup(question,repository,student_id,reference_time=None):
+async def direct_course_lookup(question, rows, reader, reference_time):
     text = re.sub(r'\s+', '', question).rstrip('？?。')
     text = re.sub(r'^(?:請問|請?幫我(?:查詢|列出|查一下)|請?告訴我|請?查詢|請)?', '', text)
     text = text.replace('甚麼', '什麼')
-    if reference_time and PENDING.fullmatch(text):
-        return pending_list(repository, student_id, reference_time, '今天' in text)
-    # Course records are read in one student-scoped snapshot; no private grades,
-    # model classification, arbitrary SQL, MCP invocation, or inferred facts.
-    rows = repository.course_records(student_id,None,'courses')
+    due_today = re.fullmatch(r'(?:我)?今天有哪些作業(?:到期|截止)', text)
+    today_work = re.fullmatch(r'(?:我今天|今天我?)(?:應該|該|需要|要)(?:完成|做)什麼', text)
+    if PENDING.fullmatch(text) or due_today or today_work:
+        work = await reader.call('course_work', {'course_id': None})
+        result = pending_list(rows, work['records'], reference_time, '今天' in text)
+        if result and '今天' in text and re.search(r'完成|要做|需要做|該做', text):
+            day = datetime.fromisoformat(reference_time).date().isoformat()
+            plan = await reader.call('task_plan', {'course_id': None, 'date': day})
+            if plan['date'] != day:
+                raise ModelError('排程日期與本次查詢不符。')
+            heading = '**今日個人安排**（依已登錄待辦、進度及可用時間試算，未登錄的作業不會自動排入。）'
+            summary = render_plan(plan) if plan['scheduled'] or plan['unscheduled'] else '沒有可排入的已登錄待辦。'
+            result['answer'] = heading + '\n\n' + summary + '\n\n**課程繳交紀錄**\n\n' + result['answer']
+        return result
     if re.fullmatch(r'我(?:目前|現在)?還?有(?:哪些|什麼)課程?|我的課程(?:清單|有哪些)', text):
         return {'answer':'目前課程：\n'+'\n'.join('- '+r['name'] for r in rows),
                 'dataset':'courses','records':rows}
@@ -86,15 +97,26 @@ def direct_course_lookup(question,repository,student_id,reference_time=None):
     if len(matches)!=1:
         return None
     course,kind=matches[0]
-    notices=repository.course_records(student_id,course['course_id'],'announcements')
+    notices=(await reader.call('announcements', {'course_id': course['course_id']}))['records']
     topic = r'教室|上課地點' if kind=='room' else r'教師|老師|授課'
     if any(re.search(topic,clause) and re.search(r'更正|更改|異動|調整|改為|改到|更換|臨時',clause)
            for notice in notices
            for clause in re.split(r'[。；;\n]',notice.get('title','')+'。'+notice.get('content',''))):
         return None  # Updated policy may supersede a field; keep evidence reconciliation.
     if kind=='teacher':
-        records=repository.course_records(student_id,course['course_id'],'course_instructors')
+        records=(await reader.call('course_instructors', {'course_id': course['course_id']}))['records']
         value='、'.join(r['instructor_name'] for r in records) or '資料未提供'
         return {'answer':course['name']+'的授課教師：'+value,'dataset':'course_instructors','records':records}
     return {'answer':course['name']+'的上課地點：'+(course.get('room') or '資料未提供'),
             'dataset':'courses','records':[course]}
+
+
+class DirectReader:
+    def __init__(self, reader):
+        self.reader = reader
+        self.results = []
+
+    async def call(self, name, arguments):
+        data = await self.reader.call(name, arguments)
+        self.results.append({**data, 'tool': name})
+        return data

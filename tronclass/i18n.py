@@ -24,6 +24,8 @@ EN = {
     "自動模式（需要模型時套用）": "Auto mode (applied if a model is needed)",
     "這個問題需要模型，請先完成連線設定。": "This question requires a model. Complete the connection settings first.",
     "程式直接查詢（未呼叫模型或 MCP）": "Direct program lookup (no model or MCP)",
+    "程式直接查詢（經 MCP，未呼叫模型）": "Direct MCP lookup (no model)",
+    "程式直接查詢，經 MCP，未呼叫模型 · 總計 {seconds:.2f} 秒": "Direct MCP lookup, no model · Total {seconds:.2f} seconds",
 
     "思考能力對應的模型種類": "Model family for thinking settings",
     "未指定模型種類": "Model family unspecified",

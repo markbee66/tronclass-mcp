@@ -93,11 +93,13 @@ def create_server(settings):
 
     @server.tool(description=PLANNING_TOOLS['course_work'], annotations=readonly)
     def course_work(course_id: str | None = None) -> dict:
-        assignments = course.course_records(student, course_id, 'assignments')
-        submissions = {s['assignment_id']:s for s in course.course_records(student, course_id, 'submissions')}
-        announcements = course.course_records(student, course_id, 'announcements')
+        snapshot = course.snapshot(student, sections=('assignments', 'submissions', 'announcements'),
+                                   course_id=course_id)
+        assignments = snapshot['assignments']
+        submissions = {(s['course_id'], s['assignment_id']): s for s in snapshot['submissions']}
+        announcements = snapshot['announcements']
         tasks = {t.get('assignment_id'):t['task_id'] for t in planner.state()['tasks'] if t.get('assignment_id')}
-        return {'records':[dict(with_related_announcements(a, announcements), submission_record=submissions.get(a['assignment_id']),
+        return {'records':[dict(with_related_announcements(a, announcements), submission_record=submissions.get((a['course_id'], a['assignment_id'])),
              announcements=[n for n in announcements if n['course_id']==a['course_id']],
              registered_task_id=tasks.get(a['assignment_id']),
              planning_note='原始 due 可能已被公告更正；匯入時請指定核對後期限與個人預估工時。') for a in assignments]}
