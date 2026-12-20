@@ -596,3 +596,13 @@ SQLite 連線使用 `mode=ro`、參數化查詢。課程依 mock schema 的 `stu
 CLI 可用 TRONCLASS_AUTO_THINKING=true、TRONCLASS_THINKING_PROFILE=qwen3.8-27b 或 glm-4.7-flash，以及 TRONCLASS_DIRECT_COURSE_QUERIES=true；預設保持手動設定與既有流程。詳見 docs/ai-mcp-routing-audit.md。
 
 模型參數依據：[Cloudflare Qwen3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)、[Cloudflare GLM4.7 Flash](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/)。GLM 沿用既有 adapter 的 chat_template_kwargs.enable_thinking；本次只以本機假 HTTP 驗證送出內容，沒有真實服務驗收。
+
+### 作業事實與審查規則
+
+回答與查核模型都會收到 homework_facts：程式依本輪取得的作業及繳交紀錄去重計算總數、已繳、未繳與未知。沒有繳交紀錄不代表未繳，已繳也不代表學習任務完成。只有能確定年份及有效來源時才計算逾期；缺少年份或時間會保留未知，不使用電腦目前年份補猜。
+
+明確的整體未繳總數會再由程式核對，發現不符時沿用原有一次修正機制；修正後仍不符則攔截並顯示程式總數。科目局部數量、假設情境、時間子集與未知狀態不硬套整體筆數比較。這是保守的文字核對，並非所有措辭或完整性都能驗證。
+
+規劃審查另提供 calls／reply／course_id=null／focus_action 的實際契約；回答審查明確區分同一作業更正、日期比較與單純格式偏好。這補足審查資訊，不會直接忽略審查意見，也尚未經真實模型證明誤判率下降。
+
+course_work 回答上下文中的重複公告會改成 announcement_refs，完整內容保留在 announcement_index；同 ID 的不同內容版本不會合併。原始工具紀錄與下載資料仍保留完整內容，沒有截短公告。
