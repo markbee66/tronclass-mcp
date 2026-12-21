@@ -111,6 +111,7 @@ def test_chat_shows_the_failed_stage_instead_of_a_fixed_wait_estimate(monkeypatc
     status = app.status[0]
     assert status.state == 'error' and '模型規劃' in status.label and '失敗' in status.label
     assert any('模擬的模型連線失敗' in item.value for item in app.error)
+    assert not any('模擬的模型連線失敗' in item.value for item in app.markdown)
     assert '10–20 秒' not in (ROOT / 'app.py').read_text(encoding='utf-8')
 
 
@@ -143,3 +144,25 @@ def test_concurrent_and_sequential_queries_return_the_same_results(capsys):
     printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert {row['set'] for row in printed} == {'preparation', 'cross_course'}
     assert all('C:' not in json.dumps(row) for row in printed)
+
+
+def test_extra_date_on_read_only_homework_is_not_sent_to_mcp():
+    calls = [{'tool': 'course_work', 'course_id': 'C01', 'date': '2026-10-31'},
+             {'tool': 'course_work', 'course_id': 'C01'},
+             {'tool': 'availability', 'course_id': None, 'date': '2026-10-31'}]
+    result = ask(Model({'calls': calls}), '資料結構今天有什麼作業？我今天有空嗎？')
+    assert result.tool_calls == calls[1:]
+    assert result.metadata['execution_context']['ignored_tool_dates'] == [calls[0]]
+
+
+def test_bad_plan_never_shows_success_before_failure():
+    events = []
+    with pytest.raises(ModelError, match='YYYY-MM-DD'):
+        ask(Model({'calls': [{'tool': 'course_work', 'course_id': None, 'date': '2026-02-30'}]}),
+            '有哪些作業？', events.append)
+    assert [e['state'] for e in events if e['stage'] == 'planning'] == ['start', 'failed']
+
+
+def test_extra_date_cannot_enable_writes():
+    with pytest.raises(ModelError, match='不接受日期'):
+        ask(Model({**WRITE_AND_QUERY, 'calls': [dict(WRITE_AND_QUERY['calls'][0], date='2026-10-31')]}), QUESTION)

@@ -10,7 +10,7 @@ class Forbidden:
 
 
 
-@pytest.mark.parametrize('question', ['我今天要完成什麼作業', '我今天應該完成什麼？', '我什麼作業需要完成的？',
+@pytest.mark.parametrize('question', ['早安，我今天要完成什麼作業呢？', '早安！請問今天要完成哪些作業啊？', '我今天要完成什麼作業', '我今天應該完成什麼？', '我什麼作業需要完成的？',
                                      '我還有哪些作業沒交？', '我要完成甚麼作業'])
 def test_pending_list_uses_local_evidence(question):
     settings = Settings(direct_course_queries=True)
@@ -36,7 +36,7 @@ def test_course_variants(question):
     assert '資料結構' in result.answer
 
 
-@pytest.mark.parametrize('question', ['我今天要完成什麼作業，請排時間', '我完成作業了', '我今天有哪些課', '那門課有哪些作業'])
+@pytest.mark.parametrize('question', ['早安，我今天要完成什麼作業呢？順便更新進度', '早安', '我今天要完成什麼作業，請排時間', '我完成作業了', '我今天有哪些課', '那門課有哪些作業'])
 def test_specific_or_mixed_requests_are_not_global_lists(question):
     from tronclass.direct_query import direct_course_lookup
     settings = Settings()

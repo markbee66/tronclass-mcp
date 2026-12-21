@@ -235,7 +235,6 @@ class ProgressDisplay:
             self.waiting.stop()
             self.status.update(label=tr("{stage}失敗（{seconds} 秒）", stage=stage, seconds=seconds),
                                state="error", expanded=True)
-            self.status.write(tr_message(event["error"]))
 
     def finish(self):
         self.waiting.stop()

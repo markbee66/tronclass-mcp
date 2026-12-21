@@ -5,6 +5,7 @@ from tronclass.planning import registered_intervals
 from tronclass.query_evidence import workload_period
 from tronclass.workload_view import render_workload
 from tronclass.semantic import classify
+from tronclass.system1 import GREETINGS
 
 from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
@@ -71,7 +72,16 @@ def pending_list(courses, assignments, reference_time, today):
 
 
 async def direct_course_lookup(question, rows, reader, reference_time):
-    text = re.sub(r'\s+', '', question).rstrip('？?。')
+    text = question.strip().rstrip('？?。！!').strip()
+    # Trim only a greeting at the beginning. Keep every subsequent clause.
+    for greeting in sorted(GREETINGS, key=len, reverse=True):
+        if text.casefold().startswith(greeting):
+            rest = text[len(greeting):]
+            if rest and (not greeting.isascii() or not rest[0].isascii() or not rest[0].isalpha()):
+                text = rest.lstrip(' ，,。！!、～~')
+            break
+    text = re.sub(r'\s+', '', text)
+    text = re.sub(r'[呢啊呀啦]$', '', text)
     text = re.sub(r'^(?:請問|請?幫我(?:查詢|列出|查一下)|請?告訴我|請?查詢|請)?', '', text)
     text = text.replace('甚麼', '什麼')
     result = await exact_lookup(text, rows, reader, reference_time)
