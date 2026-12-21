@@ -1,6 +1,7 @@
 """Choose course-data tools with the model, then answer from their results."""
 
 import json
+from copy import copy
 from datetime import datetime, timedelta
 import asyncio
 import time
@@ -243,6 +244,7 @@ class CourseAssistant(System1Assistant):
 
     def __init__(self, settings, repository=None, client=None, *, mcp_host=None, direct_only=False):
         self.direct_only = direct_only
+        self.automatic_baseline = None
         super().__init__(settings, repository=repository, client=client)
         self.mcp_host = mcp_host if mcp_host is not None else McpHost(settings)
 
@@ -275,9 +277,18 @@ class CourseAssistant(System1Assistant):
         progress.start('context')
         settings = replace(self.settings, reference_time=request.reference_time)
         async with (self.mcp_host.gateway(settings) if self.mcp_host is not None else McpGateway(settings)) as gateway:
-            return await self._answer_connected(request, started, gateway, progress)
+            diagnostics = {'provider': settings.provider, 'model': settings.model,
+                           'automatic': self.automatic_baseline is not None, 'stages': []}
+            try:
+                return await self._answer_connected(request, started, gateway, progress, diagnostics)
+            except ModelError as exc:
+                if diagnostics['stages']:
+                    diagnostics.update(total_seconds=round(time.perf_counter()-started, 4),
+                                       executed_tools=list(gateway.executed_tools))
+                    exc.diagnostics = diagnostics
+                raise
 
-    async def _answer_connected(self, request, started, gateway, progress=None):
+    async def _answer_connected(self, request, started, gateway, progress=None, diagnostics=None):
         progress = progress or Progress()
         conversation = [{"role": message["role"], "content": message["content"]} for message in request.history]
         conversation.append({"role": "user", "content": request.question})
@@ -374,20 +385,41 @@ class CourseAssistant(System1Assistant):
 
         async def ask(client, request_messages, stage, shown, **options):
             """One model request: timed, recorded as a stage, shown as the running step."""
+            effort = self.settings.thinking
+            if self.automatic_baseline and stage not in {'answering', 'answer_revision'}:
+                effort = self.automatic_baseline
+                if effort != self.settings.thinking:
+                    client = copy(client)
+                    client.settings = replace(getattr(client, 'settings', self.settings), thinking=effort)
+            metrics = dict(stage=stage, thinking=effort,
+                           input_characters=sum(len(msg['content']) for msg in request_messages),
+                           prompt_tokens=None, completion_tokens=None)
+            if diagnostics is not None:
+                diagnostics['stages'].append(metrics)
             progress.start(shown)
             message_hashes.append(sha256(serialize_snapshot({"messages": request_messages})))
             begun = time.perf_counter()
             try:
                 completion = await asyncio.to_thread(client.complete, request_messages, **options)
-            except ModelError:
+            except ModelError as exc:
                 # A request that was sent counts even when it failed; its usage is unknown.
+                status = re.search(r'\bHTTP\s+([1-5]\d\d)\b', str(exc))
+                metrics.update(failed=True, http_status=int(status[1]) if status else None)
                 stages.append({'stage': stage, 'model': None, 'failed': True,
+                               'thinking': effort, 'input_characters': metrics['input_characters'],
+                               'http_status': metrics['http_status'],
                                'request_seconds': round(time.perf_counter() - begun, 4)})
                 raise
             finally:
-                model_time[0] += time.perf_counter() - begun
+                elapsed = time.perf_counter() - begun
+                metrics['request_seconds'] = round(elapsed, 4)
+                model_time[0] += elapsed
+            usage = aggregate_usage([completion.metadata])
+            if usage:
+                metrics.update(prompt_tokens=usage['prompt_tokens'], completion_tokens=usage['completion_tokens'])
             seconds = time.perf_counter() - begun
             stages.append({"stage": stage, "model": completion.model, **completion.metadata,
+                           'thinking': effort, 'input_characters': metrics['input_characters'],
                            'request_seconds': round(seconds, 4)})
             if stage != 'planning':
                 progress.done(usage=completion.metadata.get("usage"))
@@ -680,6 +712,12 @@ class CourseAssistant(System1Assistant):
                                           "tomorrow": (reference_day + timedelta(days=1)).isoformat()},
                                       "courses": courses, **compact_course_evidence(tool_results), 'updates':updates,
                                       'execution_context':execution_context, 'evidence':evidence})
+        if diagnostics is not None:
+            diagnostics['context_characters'] = len(context)
+            diagnostics['tool_results'] = [
+                {'tool': row['tool'], 'raw_characters': len(serialize_snapshot(row))}
+                for row in tool_results
+            ]
         failed = any(call['status'] == 'failed' for call in evidence['calls'])
         literal_answer = None if updates or failed else (render_quoted_notice(request.question, tool_results)
                                                          or render_task_status(request.question, tool_results))

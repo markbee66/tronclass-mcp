@@ -113,6 +113,9 @@ def test_chat_shows_the_failed_stage_instead_of_a_fixed_wait_estimate(monkeypatc
     assert any('模擬的模型連線失敗' in item.value for item in app.error)
     assert not any('模擬的模型連線失敗' in item.value for item in app.markdown)
     assert '10–20 秒' not in (ROOT / 'app.py').read_text(encoding='utf-8')
+    app.run()
+    assert not app.exception
+    assert any(item.label == '近期失敗診斷' for item in app.expander)
 
 
 def test_evaluation_csv_has_tool_timing_columns(tmp_path):

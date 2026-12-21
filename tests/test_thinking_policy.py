@@ -11,10 +11,37 @@ def test_simple_lookup_maps_to_supported_model_level_without_a_classifier(model,
     assert advice['supported'] and advice['recommended'] == expected
     assert advice['classifier_model_calls'] == 0
 
-@pytest.mark.parametrize('model,expected', [(DEFAULT_WORKERS_MODEL,'xhigh'),('@cf/zai-org/glm-4.7-flash','on')])
+@pytest.mark.parametrize('model,expected', [(DEFAULT_WORKERS_MODEL,'medium'),('@cf/zai-org/glm-4.7-flash','on')])
 def test_complex_work_keeps_reasoning(model,expected):
     from tronclass.thinking_policy import recommend_thinking
     assert recommend_thinking(Settings(provider='cloudflare_workers',model=model), '比較所有課程並分析期限衝突，重新規劃')['recommended']==expected
+
+
+@pytest.mark.parametrize('q', ['二加二', '請計算 19×7', '幫我更新進度', '那明天呢', '分析是什麼意思',
+                               '怎麼規劃', '請列出三門課並依日期排序', '這個呢？', '解釋什麼是數學證明'])
+def test_routine_tasks_stay_low_even_with_history(q):
+    from tronclass.thinking_policy import recommend_thinking
+    for model,level in [(DEFAULT_WORKERS_MODEL,'low'),('@cf/zai-org/glm-4.7-flash','off')]:
+        settings = Settings(provider='cloudflare_workers', model=model)
+        assert recommend_thinking(settings,q,[{'role':'user','content':'先前有複雜分析'}])['recommended']==level
+
+
+@pytest.mark.review_agent
+@pytest.mark.parametrize('auto,expected', [(True,['off','off','on','off']), (False,['on']*4)])
+def test_stage_effort_respects_manual_override(auto,expected):
+    from scripted_model import Scripted, plan, approve
+    from tronclass.factory import create_backend
+    class Observed(Scripted):
+        def complete(self,*args,**kwargs):
+            self.observed.append(self.settings.thinking)
+            return super().complete(*args,**kwargs)
+    s=Settings(provider='cloudflare_workers',model='@cf/zai-org/glm-4.7-flash',auto_thinking=auto,thinking='on')
+    client=Observed([plan([{'tool':'grade_overview','course_id':None}])],[approve(),approve()],['依成績建議複習。'])
+    client.settings=s
+    client.observed=[]
+    result=create_backend(s,client=client).answer(AnswerRequest('根據各科成績反推期末考應該優先念什麼',s.student_id,s.reference_time))
+    assert client.observed == expected
+    assert [row['thinking'] for row in result.metadata['stages']]==expected
 
 def test_unknown_remote_alias_requires_an_explicit_profile():
     from tronclass.thinking_policy import recommend_thinking

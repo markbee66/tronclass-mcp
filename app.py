@@ -645,6 +645,11 @@ def main():
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),
                 file_name="tronclass_conversation.json", mime="application/json",
             )
+        if room.get('failures'):
+            with st.expander(tr("近期失敗診斷")):
+                st.json(room['failures'], expanded=False)
+                st.download_button(tr("下載失敗診斷"), json.dumps(room['failures'], ensure_ascii=False, indent=2),
+                                   file_name='failure_diagnostics.json', mime='application/json')
         if remote and not connection_error and not st.session_state.get("ollama_connected"):
             st.info(tr("請先按「檢查連線」，確認遠端服務提供指定模型。"))
         model_ready = not connection_error and bool(settings.model and settings.base_url) and (
@@ -739,6 +744,14 @@ def main():
                 report.abort(str(exc))
                 st.session_state.failed_question = question
                 st.error(tr_message(str(exc)))
+                if getattr(exc, 'diagnostics', None):
+                    diagnostics = redact_connection(exc.diagnostics, settings.base_url, api_key)
+                    try:
+                        conversations.save_failure(room['id'], latest_room['revision'], diagnostics)
+                    except ConversationError as storage_error:
+                        st.warning(tr_message(str(storage_error)))
+                    with st.expander(tr("本輪失敗診斷")):
+                        st.json(diagnostics)
             else:
                 # The plans themselves stay in their own answers' records; keep only the references here.
                 stored_request = {**asdict(request), "saved_plans": [
