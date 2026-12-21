@@ -1,12 +1,16 @@
 """Deterministic answers from read-only MCP results."""
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
+from tronclass.planning import registered_intervals
+from tronclass.query_evidence import workload_period
+from tronclass.workload_view import render_workload
+from tronclass.semantic import classify
 
 from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v3'
+VERSION = 'direct-course-lookup:v4'
 
 PENDING = re.compile(
     r'(?:我今天|今天我|今天|我)?還?(?:'
@@ -70,6 +74,60 @@ async def direct_course_lookup(question, rows, reader, reference_time):
     text = re.sub(r'\s+', '', question).rstrip('？?。')
     text = re.sub(r'^(?:請問|請?幫我(?:查詢|列出|查一下)|請?告訴我|請?查詢|請)?', '', text)
     text = text.replace('甚麼', '什麼')
+    result = await exact_lookup(text, rows, reader, reference_time)
+    if result is not None or re.search(r'教室|上課|老師|教師|地點', text):
+        return result
+
+    # Keep unambiguous calculations usable even without the optional encoder.
+    intent = None
+    if re.fullmatch(r'我?(?:今天|明天)有多少可用時間', text):
+        intent = 'availability'
+    elif re.fullmatch(r'(?:今天|明天)幫我排讀書計畫', text):
+        intent = 'plan'
+    elif re.fullmatch(r'(?:今天|明天|本週|這週)工作量排得完嗎', text):
+        intent = 'workload'
+    route = {'intent': intent} if intent else classify(text)
+    if not route:
+        return None
+    intent = route['intent']
+    if intent in ('pending', 'courses'):
+        canonical = '我還有哪些作業沒交' if intent == 'pending' else '我有哪些課程'
+        result = await exact_lookup(canonical, rows, reader, reference_time)
+        if result and intent == 'courses':
+            result['answer'] = f'共 {len(rows)} 門課。\n\n' + result['answer']
+    else:
+        result = await calculate(intent, text, reader, reference_time)
+    if result:
+        result['routing'] = route
+    return result
+
+
+async def calculate(intent, text, reader, reference_time):
+    period = workload_period(text.replace('禮拜', '週'), reference_time)
+    if not period or not period['date']:
+        return None
+    day = period['date']
+    tool = {'plan': 'task_plan', 'workload': 'workload_overview', 'availability': 'availability'}[intent]
+    data = await reader.call(tool, {'course_id': None, 'date': day})
+    if intent == 'plan':
+        if data['date'] != day:
+            raise ModelError('排程日期與本次查詢不符。')
+        answer = render_plan(data)
+    elif intent == 'workload':
+        answer = render_workload(data)
+    else:
+        now = datetime.fromisoformat(reference_time)
+        start = datetime.fromisoformat(day).replace(tzinfo=now.tzinfo)
+        slots = registered_intervals(data['records'], max(start, now), start + timedelta(days=1))
+        minutes = sum(int((end - begin).total_seconds() // 60) for begin, end in slots)
+        answer = f'{day} 已登錄且尚未過去的可用時間共 {minutes} 分鐘。'
+        for begin, end in slots:
+            until = '24:00' if end.date() != start.date() else end.strftime('%H:%M')
+            answer += f'\n- {begin:%H:%M}–{until}'
+    return {'answer': answer, 'dataset': tool, 'records': [{'name': day, 'date': day}]}
+
+
+async def exact_lookup(text, rows, reader, reference_time):
     due_today = re.fullmatch(r'(?:我)?今天有哪些作業(?:到期|截止)', text)
     today_work = re.fullmatch(r'(?:我今天|今天我?)(?:應該|該|需要|要)(?:完成|做)什麼', text)
     if PENDING.fullmatch(text) or due_today or today_work:

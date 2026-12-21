@@ -105,7 +105,7 @@ def test_ui_check_and_chat_use_same_session_connection(model_server, monkeypatch
     widget(app, "button", "檢查連線").click().run()
     assert app.session_state["ollama_connected"] is True
     assert config.REMOTE_OLLAMA_MODEL in app.session_state["ollama_models"]
-    app.chat_input[0].set_value("課程有哪些？").run()
+    app.chat_input[0].set_value("請介紹我的課程特色").run()
     assert not app.exception and not app.error
     assert [path for path, _ in state["requests"]] == ["/v1/models", "/v1/chat/completions"]
     assert state["requests"][1][1]["model"] == config.REMOTE_OLLAMA_MODEL

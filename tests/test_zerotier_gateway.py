@@ -201,7 +201,7 @@ def test_remote_ui_uses_zerotier_for_planning_and_answering(monkeypatch):
     assert requests == []
     widget(app, "button", "檢查連線").click().run()
     assert app.session_state["ollama_connected"]
-    app.chat_input[0].set_value("課程有哪些？").run()
+    app.chat_input[0].set_value("請介紹我的課程特色").run()
     assert not app.exception and not app.error
     assert [request.full_url for request in requests] == [ZEROTIER_URL + "/models", ZEROTIER_URL + "/chat/completions",
                                                         ZEROTIER_URL + "/chat/completions"]

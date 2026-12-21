@@ -276,12 +276,13 @@ class CourseAssistant(System1Assistant):
                     context_sha256=sha256(serialize_snapshot(evidence)),prompt_sha256='',
                     verification='程式直接查詢（經 MCP，未呼叫模型）',tool_calls=calls,focus=request.focus,
                     sources=[{'tool':'course_work' if direct['dataset']=='assignments' else direct['dataset'],'section':direct['dataset'],'course_id':r.get('course_id'),
-                              'id':r.get('assignment_id') or r.get('course_id'),'title':r.get('title') or r.get('name') or r.get('instructor_name')}
+                              'id':r.get('assignment_id') or r.get('date') or r.get('course_id'),'title':r.get('title') or r.get('name') or r.get('instructor_name')}
                              for r in direct['records']],
                     metadata={**self._metadata(request),'route':'direct_course_lookup','model_called':False,
                               'mcp_called':True,'mcp':gateway.metadata(),'collaboration':trace.steps,
                               'tool_results':evidence,'model_calls':0,'usage':None,'finish_reason':None,
                               **({'homework_facts': direct['homework_facts']} if 'homework_facts' in direct else {}),
+                              'local_routing':direct.get('routing', {}),
                               'direct_query_policy':VERSION,'reasoning_characters':None,
                               'timing':{'preparation_seconds':round(elapsed,4),'model_request_seconds':None,
                                         'total_seconds':round(elapsed,4)}})

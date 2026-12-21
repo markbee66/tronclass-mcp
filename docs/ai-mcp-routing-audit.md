@@ -25,7 +25,21 @@ For today's work, task_plan computes a separate suggestion from registered tasks
 
 The answer records model_called=false, mcp_called=true, zero model requests, null token usage, tool results and their provenance. No independent AI review is claimed. The pre-existing data browser in the web app still reads a local snapshot separately.
 
-## Local measurements
+## Local semantic routing
+
+The web app tries exact rules first. Eligible short questions are compared with Chinese examples using normalized CLS vectors from a pinned quantized BGE-small-zh-v1.5 ONNX model. A candidate must match an independent scope check, reach cosine similarity 0.78 and lead the next intent by 0.045. These are heuristic thresholds, not calibrated probabilities. Missing weights or uncertain matches fall back to the regular workflow. Only the local encoder and example vectors are cached. Tool data is read afresh through MCP. The local_routing metadata records the selected intent and, for embedding matches, the encoder revision, similarity and margin. model_calls counts generative requests.
+
+| Sample question | Tool after courses | Median backend time |
+| --- | --- | ---: |
+| 我還欠哪些功課 | course_work | 18.9 ms |
+| 我這學期修了幾門課 | no additional tool | 9.8 ms |
+| 今天有什麼要忙的 | task_plan | 14.5 ms |
+| 今天還有多少空檔 | availability | 13.6 ms |
+| 這禮拜的工作量能消化完嗎 | workload_overview | 14.2 ms |
+
+Each question ran once before ten measured repetitions on a shared local stdio MCP host with sample data and isolated planner storage. The first question took 1.521 s including startup. All five used local embeddings with zero generative calls. These examples measure backend time only and do not establish accuracy on unseen questions. Run tests/test_semantic_routes.py after installing the assets to exercise the actual encoder.
+
+## Earlier exact lookup measurements
 
 A prior chat log for 我今天要完成什麼作業 recorded 72.236 s including four model calls (72.1046 s). This is a historical example, not a controlled comparison. The following backend measurements used the sample course database, isolated planner storage, a real local stdio MCP server and a client that raises on any model request. The first call included MCP startup (1.538 s). Each subsequent row reports 20 warm measurements excluding browser rendering.
 

@@ -109,6 +109,8 @@ def run_summary(result):
     meta = result["metadata"]
     timing = meta.get("timing") or {}
     if meta.get("model_called") is False and meta.get('route') == 'direct_course_lookup':
+        if (meta.get('local_routing') or {}).get('model'):
+            return tr('本機語意辨識 · MCP 工具 · 免用生成式模型 · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
         if meta.get('mcp_called'):
             return tr('程式直接查詢，經 MCP，未呼叫模型 · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
         return tr('程式直接查詢，未呼叫模型或 MCP · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
@@ -161,8 +163,8 @@ def render_record(result, number):
     st.caption(run_summary(result))
     meta = result["metadata"]
     advice = meta.get('thinking_advice')
-    if advice and advice.get('supported'):
-        applied = '本輪免模型，未套用' if meta.get('model_called') is False else '已自動套用' if advice['applied'] else '保留手動設定'
+    if advice and advice.get('supported') and meta.get('model_called') is not False:
+        applied = '已自動套用' if advice['applied'] else '保留手動設定'
         st.caption(tr('思考建議：{level}；{reason}；{applied}',level=advice['recommended'],
                       reason=tr(advice['reason']),applied=tr(applied)))
     if not (result["sources"] or result["tool_calls"] or meta.get("updates") or meta.get("collaboration")):
