@@ -229,6 +229,7 @@ def test_ui_greeting_calls_model_and_thinking_choice_reaches_backend(monkeypatch
     app.chat_input[0].set_value("你好，幫我算各科成績").run()
     assert len(calls) == 2 and seen[-1] == "default"
     assert any("模型往返" in item.value for item in app.caption)
+    app.checkbox(key="manual_thinking_override").check().run()
     app.selectbox(key="thinking_ollama").select("off").run()
     app.chat_input[0].set_value("資料結構作業三何時截止？").run()
     assert not app.exception and len(calls) == 3 and seen[-1] == "off"

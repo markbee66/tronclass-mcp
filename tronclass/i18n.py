@@ -16,6 +16,38 @@ LANGUAGE_PATH = (
 )
 
 EN = {
+    "手動覆寫思考程度": "Override thinking manually",
+    "預設依問題自動選擇思考程度；簡單課程資訊會自動直接查詢，不需要勾選。": "Thinking is selected automatically by default; simple course facts use direct lookup automatically. No opt-in is needed.",
+    "尚未確認底層模型種類，暫時沿用原思考設定；請在連線資料確認一次模型種類。": "Model family is unconfirmed; keeping existing thinking settings. Confirm the model family once in connection settings.",
+
+    "本機語意辨識 · MCP 工具 · 免用生成式模型 · 總計 {seconds:.2f} 秒": "Local embeddings · MCP tools · No generative model · Total {seconds:.2f} seconds",
+    "本輪免模型，未套用": "No model needed; not applied",
+    "自動模式（需要模型時套用）": "Auto mode (applied if a model is needed)",
+    "這個問題需要模型，請先完成連線設定。": "This question requires a model. Complete the connection settings first.",
+    "程式直接查詢（未呼叫模型或 MCP）": "Direct program lookup (no model or MCP)",
+    "程式直接查詢（經 MCP，未呼叫模型）": "Direct MCP lookup (no model)",
+    "程式直接查詢，經 MCP，未呼叫模型 · 總計 {seconds:.2f} 秒": "Direct MCP lookup, no model · Total {seconds:.2f} seconds",
+
+    "思考能力對應的模型種類": "Model family for thinking settings",
+    "未指定模型種類": "Model family unspecified",
+    "自訂模型名稱無法辨識底層種類，請依實際安裝的模型指定；這不會切換遠端模型。": "For a custom model alias, specify its installed model family. This does not switch the remote model.",
+    "依問題自動套用思考建議": "Automatically apply thinking advice",
+    "不另呼叫 AI 分類；自動模式優先於手動思考設定。這是規則建議，尚未證明能提升正確率或速度。": "No extra AI classifier call. Auto mode overrides manual thinking. These rules have not been shown to improve accuracy or speed.",
+    "簡單課程資訊直接查詢（免 AI 與 MCP）": "Direct course lookups (no AI or MCP)",
+    "僅適用明確的課程清單、教室或授課教師查詢；模糊問題、作業期限與資料修改仍走原流程。": "For explicit course lists, rooms and instructors. Ambiguous questions, deadlines and edits keep the normal flow.",
+    "程式直接查詢，未呼叫模型或 MCP · 總計 {seconds:.2f} 秒": "Direct lookup, no model or MCP · Total {seconds:.2f} seconds",
+    "思考建議：{level}；{reason}；{applied}": "Thinking advice: {level}; {reason}; {applied}",
+    "明確的單項查詢或寒暄": "Explicit single-item lookup or greeting",
+    "一般工作預設低負擔": "Default to minimal effort for routine work",
+    "需要多步推理，僅撰寫回答時提高思考程度": "Multi-step reasoning, higher effort only for answer generation",
+    "近期失敗診斷": "Recent failure diagnostics",
+    "本輪失敗診斷": "Failure diagnostics for this turn",
+    "下載失敗診斷": "Download failure diagnostics",
+    "一般問答、追問或未明確分類的工作": "General question, follow-up or unclassified task",
+    "包含分析、計算、規劃或資料修改": "Analysis, calculation, planning or data edits",
+    "已自動套用": "Applied automatically",
+    "保留手動設定": "Manual setting retained",
+
     "已等待 {seconds} 秒": "Waiting {seconds} seconds",
     "{stage}…": "{stage}…",
     "模型尚未回報本次請求的 token 用量。": "Waiting for the model to report token usage for this request.",
@@ -566,6 +598,9 @@ EN = {
     "{minutes} 分鐘": "{minutes} min",
     "依已登錄時段": "registered free time",
     "{date} 預計安排": "Planned for {date}",
+    "可試排 {count} 段，共 {minutes} 分鐘。本輪未修改進度或行事曆。": "The proposed plan has {count} blocks totaling {minutes} minutes. Progress and calendar entries are unchanged.",
+    "這天沒有登錄可用時段，或已登錄的時段已結束。": "No time slots are registered for this day, or all registered slots have ended.",
+    "已有可用時段，但目前沒有符合條件的待辦可排入。": "Time is available, but no eligible tasks can be scheduled.",
     "以下是依已保存待辦產生的計畫。本輪未修改實際進度，也未新增行事曆事件。":
         "A plan built from your saved tasks. It did not change saved progress or add calendar events.",
     "已登錄可用時間 {available} 分鐘；本次預算 {budget}；預計投入 {planned} 分鐘；本次可排餘額 {left} 分鐘。":

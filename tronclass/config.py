@@ -20,6 +20,7 @@ WORKERS_THINKING_MODES = {
     "@cf/zai-org/glm-4.7-flash": ("default", "on", "off"),
 }
 REMOTE_OLLAMA_MODEL = "tronclass-system1:latest"
+REMOTE_OLLAMA_THINKING_PROFILE = "qwen3.8-27b"
 ZEROTIER_GATEWAY_URL = "http://10.152.227.98:8080/v1"
 # Ollama /v1/chat/completions thinking control. "default" sends nothing, so the
 # model's own setting applies; native /api/chat "think" is not used on /v1.
@@ -80,8 +81,13 @@ class Settings:
     cloudflare_account_id: str = ""
     cloudflare_gateway_id: str = ""
     thinking: str = "default"
+    auto_thinking: bool = False
+    thinking_profile: str = ""
+    direct_course_queries: bool = False
 
     def __post_init__(self):
+        if self.thinking_profile not in {"", "qwen3.8-27b", "glm-4.7-flash"}:
+            raise ValueError("Unknown thinking model profile")
         if self.provider not in {"ollama", "cloudflare", "cloudflare_workers"}:
             raise ValueError("LLM_PROVIDER 需為 ollama、cloudflare 或 cloudflare_workers。")
         if self.thinking not in THINKING_MODES:
@@ -150,5 +156,8 @@ class Settings:
             timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "600" if provider == "cloudflare_workers" else "180")),
             max_tokens=max_tokens,
             thinking=thinking,
+            auto_thinking=os.getenv("TRONCLASS_AUTO_THINKING", "").lower() in {"1","true"},
+            thinking_profile=os.getenv("TRONCLASS_THINKING_PROFILE", ""),
+            direct_course_queries=os.getenv("TRONCLASS_DIRECT_COURSE_QUERIES", "").lower() in {"1","true"},
             reference_time=os.getenv("REFERENCE_TIME", "2026-10-31T09:00:00+08:00"),
         )

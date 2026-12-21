@@ -37,7 +37,17 @@ def notice_deadlines(content, short_name):
     """Dates a notice gives as deadlines: clauses with deadline words (those naming the assignment when
     any do); a clock time later in the same clause counts as that date's time."""
     clauses = [clause for clause in re.split(r'[，。；;：\n]', content or '') if DEADLINE_CONTEXT.search(clause)]
-    named = [clause for clause in clauses if short_name and compact(short_name) in compact(clause)]
+    # A notice can name the assignment before a comma and put the date in
+    # the next clause (A06: paper submission). Keep continuation clauses until
+    # another numbered assignment starts, instead of dropping the actual date.
+    named, active = [], False
+    for clause in re.split(r'[，。；;：\n]', content or ''):
+        if short_name and compact(short_name) in compact(clause):
+            active = True
+        elif MENTION.search(clause):
+            active = False
+        if active and DEADLINE_CONTEXT.search(clause):
+            named.append(clause)
     found = []
     for clause in named or clauses:
         text = normalize(clause)
@@ -227,7 +237,18 @@ def _occurrences(text, needle):
 
 def check_answer(answer, facts, unmatched=()):
     """Findings for one written answer; an empty list means nothing contradicted the evidence."""
-    findings = []
+    from tronclass.homework_facts import check_homework_counts
+    findings = check_homework_counts(answer,facts.get('homework_facts'),facts['course_names'].values())
+    for match in re.finditer(r'(?<!\d)(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?'
+                             r'[ \t*]*[（(]?[ \t]*(?:星期|禮拜|週)([一二三四五六日天])', answer):
+        try:
+            day = datetime(*map(int, match.groups()[:3])).date()
+        except ValueError:
+            continue
+        actual = '一二三四五六日'[day.weekday()]
+        if match[4].replace('天', '日') != actual:
+            findings.append(dict(code='wrong_weekday', entity=str(day), stated=match[4],
+                                 detail=f'{day} 是星期{actual}，回答寫成星期{match[4]}。'))
     assignments = facts['assignments']
     aliases = [(key, compact(item['short'])) for key, item in assignments.items()]
     aliases += [(key, compact(item['title'])) for key, item in assignments.items()]
@@ -390,6 +411,9 @@ def blocked_answer(findings, facts):
     grades = sorted({finding['entity'] for finding in findings
                      if finding['code'] in {'grade_mismatch', 'unsupported_number'} and finding.get('entity')})
     facts_lines = []
+    if any(finding['code']=='homework_count_mismatch' for finding in findings) and facts.get('homework_facts'):
+        counts=facts['homework_facts']['counts']
+        facts_lines.append(f"- 本輪作業紀錄：已確認未繳：{counts['unsubmitted']} 項；已繳：{counts['submitted']} 項；狀態未知：{counts['unknown']} 項。已繳不代表已完成。")
     for key in deadlines:
         item = facts['deadlines'][key]
         course = facts['course_names'].get(item['course_id'], item['course_id'])

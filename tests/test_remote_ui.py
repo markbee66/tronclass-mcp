@@ -36,7 +36,7 @@ def test_page_opens_on_remote_ollama_without_contacting_anything(model_server, m
     assert app.selectbox(key="ollama_mode").value == "遠端 Ollama API"
     assert widget(app, "text_input", "API base URL").value == ""
     assert widget(app, "text_input", "API key").value == ""
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert state["requests"] == []
 
 
@@ -46,6 +46,7 @@ def test_remote_model_is_read_only_and_ignores_environment(monkeypatch):
     widget(app, "selectbox", "Ollama 連線方式").select("遠端 Ollama API").run()
     assert not any(item.label == "模型名稱" for item in app.text_input)
     assert not any(item.label == "從模型清單選擇" for item in app.selectbox)
+    assert not any(item.key == "thinking_model_profile" for item in app.selectbox)
     assert any("tronclass-system1:latest" in item.value for item in app.markdown)
 
 
@@ -54,13 +55,13 @@ def test_missing_required_model_is_error_without_fallback(model_server, availabl
     url, state = model_server
     state["models_body"] = {"data": available}
     app = remote_app(url)
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     app.session_state["failed_question"] = "previous question"
     widget(app, "button", "檢查連線").click().run()
     assert any(config.REMOTE_OLLAMA_MODEL in e.value and "缺少" in e.value for e in app.error)
     assert not app.session_state["ollama_connected"]
     assert app.session_state["ollama_models"] == []
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert widget(app, "button", "重新送出上一題").disabled
     assert [path for path, _ in state["requests"]] == ["/v1/models"]
     assert not any(item.label == "從模型清單選擇" for item in app.selectbox)
@@ -74,7 +75,7 @@ def test_developer_model_setting_is_single_source_and_invalidates_connection(mod
     app.run()
     assert not app.session_state["ollama_connected"]
     assert app.session_state["ollama_models"] == []
-    assert app.chat_input[0].disabled
+    assert not app.chat_input[0].disabled
     assert any(config.REMOTE_OLLAMA_MODEL in item.value for item in app.markdown)
     state["models_body"] = {"data": [{"id": config.REMOTE_OLLAMA_MODEL}]}
     widget(app, "button", "檢查連線").click().run()
@@ -104,7 +105,7 @@ def test_ui_check_and_chat_use_same_session_connection(model_server, monkeypatch
     widget(app, "button", "檢查連線").click().run()
     assert app.session_state["ollama_connected"] is True
     assert config.REMOTE_OLLAMA_MODEL in app.session_state["ollama_models"]
-    app.chat_input[0].set_value("課程有哪些？").run()
+    app.chat_input[0].set_value("請介紹我的課程特色").run()
     assert not app.exception and not app.error
     assert [path for path, _ in state["requests"]] == ["/v1/models", "/v1/chat/completions"]
     assert state["requests"][1][1]["model"] == config.REMOTE_OLLAMA_MODEL
@@ -177,7 +178,7 @@ def test_remote_ui_requires_key_and_displays_safe_errors(model_server, caplog):
     url, state = model_server
     app = remote_app(url, "")
     widget(app, "button", "檢查連線").click().run()
-    assert not state["requests"] and app.chat_input[0].disabled
+    assert not state["requests"] and not app.chat_input[0].disabled
     assert any("API key" in error.value for error in app.error)
     widget(app, "text_input", "API key").set_value("fake-session-a").run()
     state["status"] = 401
@@ -347,8 +348,23 @@ def test_batch_results_hide_explicit_credentials_and_endpoint(model_server, tmp_
 def test_ui_rejects_unsafe_connection_before_settings_or_network(url, caplog):
     app = remote_app(url)
     widget(app, "button", "檢查連線").click().run()
-    assert app.error and app.chat_input[0].disabled and not app.exception
+    assert app.error and not app.chat_input[0].disabled and not app.exception
     assert "fake-session-a" not in str(app.session_state["conversation_scope"])
     assert "private-fixture.invalid" not in str(app.session_state["conversation_scope"])
     assert "fake-session-a" not in str([e.value for e in app.error])
     assert "private-fixture.invalid" not in caplog.text
+
+
+def test_remote_fixed_model_automatically_applies_thinking_profile(model_server):
+    url, state = model_server
+    app = remote_app(url)
+    widget(app, "button", "檢查連線").click().run()
+    state["body"]["choices"][0]["message"]["content"] = json.dumps({
+        "calls": [{"tool": "courses", "course_id": "C01"}], "reply": ""})
+    app.chat_input[0].set_value("資料結構的助教是誰？").run()
+    assert not app.exception
+    payloads = [body for path, body in state["requests"] if path == "/v1/chat/completions"]
+    assert payloads
+    assert all(body.get("reasoning_effort") == "low" for body in payloads)
+    result = app.session_state["records"][-1]["result"]
+    assert result["metadata"]["thinking_advice"]["applied"] is True

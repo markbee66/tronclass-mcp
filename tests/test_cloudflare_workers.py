@@ -159,11 +159,13 @@ def test_workers_effort_control_is_qwen_only_and_keeps_model_default():
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
     app.selectbox(key="model_provider").select("cloudflare_workers").run()
     assert app.selectbox(key="thinking_cloudflare_workers").value == "default"
+    app.checkbox(key="manual_thinking_override").check().run()
     app.selectbox(key="thinking_cloudflare_workers").select("medium").run()
     app.selectbox(key="model_name_cloudflare_workers").select("@cf/zai-org/glm-4.7-flash").run()
     assert not app.exception and not app.error
     assert not any(item.key == "thinking_cloudflare_workers" for item in app.selectbox)
     assert app.selectbox(key="thinking_cloudflare_workers_glm").value == "default"
+    app.checkbox(key="manual_thinking_override").check().run()
     app.selectbox(key="thinking_cloudflare_workers_glm").select("off").run()
     assert not app.exception and not app.error
 
@@ -208,6 +210,7 @@ def test_workers_web_timeout_control_reaches_glm_request(model_server, monkeypat
     assert field.value == 600
     field.set_value(720.0).run()
     app.selectbox(key="model_name_cloudflare_workers").select("@cf/zai-org/glm-4.7-flash").run()
+    app.checkbox(key="manual_thinking_override").check().run()
     app.selectbox(key="thinking_cloudflare_workers_glm").select(thinking).run()
     app.chat_input[0].set_value("test").run()
     assert not app.exception and not app.error

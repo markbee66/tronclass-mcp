@@ -76,6 +76,12 @@ try {
         Set-Content -LiteralPath $marker -Value $wanted -Encoding ascii
     }
 
+    if (-not (Test-Path -LiteralPath 'app_data\bge-small-zh-v1.5\model_quantized.onnx') -or
+        -not (Test-Path -LiteralPath 'app_data\bge-small-zh-v1.5\tokenizer.json')) {
+        Write-Host '準備本機中文語意模型（約 24 MB）...'
+        & $venvPython -m tronclass.semantic
+        if ($LASTEXITCODE -ne 0) { Write-Warning '語意模型未安裝，仍可使用規則與一般問答。' }
+    }
     $port = Get-AppPort
     $url = "http://localhost:$port"
     # Headless skips Streamlit's first-run email prompt; localhost keeps the page off the network.
