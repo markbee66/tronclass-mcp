@@ -29,12 +29,12 @@ def create_server(settings):
 
     def course_query(section):
         def query(course_id: str | None = None) -> dict:
-            data = {"records": course.course_records(student, course_id, section)}
             if section == 'assignments':
-                announcements = course.course_records(student, course_id, 'announcements')
-                data['records'] = [with_related_announcements(a, announcements) for a in data['records']]
-                data['official_announcements'] = announcements
-            return data
+                snapshot = course.snapshot(student, sections={'assignments', 'announcements'}, course_id=course_id)
+                announcements = snapshot['announcements']
+                return {'records': [with_related_announcements(a, announcements) for a in snapshot[section]],
+                        'official_announcements': announcements}
+            return {"records": course.course_records(student, course_id, section)}
         return query
 
     for section, description in DATASETS.items():

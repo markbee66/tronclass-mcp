@@ -25,3 +25,16 @@ def test_conflicting_versions_with_the_same_notice_id_are_both_preserved():
     assert len(packed['announcement_index'])==2
     refs=packed['tool_results'][0]['records'][0]['announcement_refs']
     assert [packed['announcement_index'][key] for key in refs]==[first,second]
+
+
+def test_official_notice_references_require_identical_content_and_order():
+    from tronclass.evidence_compaction import compact_course_evidence
+    notices = [{'announcement_id': 'A', 'content': '原文'}, {'announcement_id': 'B', 'content': '更正'}]
+    raw = [{'tool': 'assignments', 'official_announcements': notices},
+           {'tool': 'announcements', 'records': notices}]
+    packed = compact_course_evidence(raw)['tool_results']
+    assert packed[0]['official_announcements_from'] == 'tool_results[1].records'
+    assert packed[1]['records'] == raw[0]['official_announcements']
+    for different in (notices[::-1], [dict(notices[0], content='修改'), notices[1]]):
+        raw[1]['records'] = different
+        assert compact_course_evidence(raw)['tool_results'] == raw

@@ -106,7 +106,7 @@ def test_chat_shows_the_failed_stage_instead_of_a_fixed_wait_estimate(monkeypatc
                         lambda *a, **kw: Model({'calls': []}, fail_at='planning'))
     app = AppTest.from_file(str(ROOT / 'app.py'), default_timeout=25).run()
     app.selectbox(key='ollama_mode').select('本機 Ollama').run()
-    app.chat_input[0].set_value('資料結構有什麼公告？').run()
+    app.chat_input[0].set_value('資料結構的公告有哪些重點需要注意？').run()
     assert not app.exception
     status = app.status[0]
     assert status.state == 'error' and '模型規劃' in status.label and '失敗' in status.label

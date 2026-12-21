@@ -15,7 +15,9 @@ BUDGET = re.compile(r'(?:我)?(?:只有|最多|可以用|可用|有|用|共)?(�
 UNSUPPORTED = re.compile(r'昨天|前天|上週|下下|上午|下午|晚上|早上|中午|今晚|明晚|週末|平日|假日|凌晨|點鐘|[一二三四五六七八九十\d]點|'
                          r'新增|刪除|移除|更新|修改|調整|存檔|保存|儲存|標記|取消|登記|寫入|記錄|改成|改到|順便|另外|以及|'
                          r'不要|不是|已經|已繳|已交|做了|完成了|排了|上次|剛剛|剛才|比較|衝突|為什麼|為何|補交|'
-                         r'之前|之後|以前|以後|以內|整天|每天|每週|[「」“”":;；+]|或是|然後')
+                         r'之後|以後|以內|整天|每天|每週|[「」“”":;；+]|或是|然後')
+
+MID_MONTH = re.compile(r'(?<![一二三四五六七八九十零\d])([一二三四五六七八九]|十[一二]?|\d{1,2})月中(?=之前|以前|前)')
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ class ReadRequest:
     end: date | None
     budget: int | None
     week: bool = False
+    cutoff: str = ''
 
 
 def extract(question, today):
@@ -39,11 +42,16 @@ def extract(question, today):
             break
     if not text or UNSUPPORTED.search(text):
         return None
+    middle = MID_MONTH.search(text)
+    if middle:
+        month = int(number_value(middle[1]))
+        text = text[:middle.start()] + f'{month}月15日' + text[middle.end():]
     matches = list(CALENDAR.finditer(text))
     if len(matches) > 1:
         return None
     start = end = budget = None
     week = False
+    cutoff = ''
     if matches:
         match = matches[0]
         token = match[0]
@@ -70,7 +78,18 @@ def extract(question, today):
                 return None
         if start < today:
             return None
-        text = text[:match.start()] + text[match.end():]
+        tail = text[match.end():]
+        before = re.match(r'之前|以前|前', tail)
+        if before:
+            if week or start <= today:
+                return None
+            cutoff = middle[0] if middle else token
+            start, end = today, start - timedelta(days=1)
+            tail = tail[before.end():]
+        prefix = text[:match.start()]
+        text = (prefix.removesuffix('在') if before else prefix) + tail
+    if re.search(r'之前|以前', text):
+        return None
     limits = list(BUDGET.finditer(text))
     if len(limits) > 1:
         return None
@@ -94,4 +113,4 @@ def extract(question, today):
     text = re.sub(r'[呢啊呀啦~]+$', '', text)
     if not text or re.search(r'[,、]', text):
         return None
-    return ReadRequest(text, start, end, budget, week)
+    return ReadRequest(text, start, end, budget, week, cutoff)

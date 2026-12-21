@@ -5,12 +5,55 @@ from tronclass.planning import registered_intervals
 from tronclass.read_request import extract
 from tronclass.workload_view import render_workload
 from tronclass.semantic import classify
+from tronclass import timetable
 
 from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v6'
+VERSION = 'direct-course-lookup:v7'
+
+LIST_TOOLS = {'作業': 'assignments', '公告': 'announcements', '測驗': 'quizzes', '教材': 'learning_materials'}
+
+
+def course_list(text, courses):
+    matches = []
+    for course in courses:
+        name = re.escape(re.sub(r'\s+', '', course['name']))
+        match = re.fullmatch(name + r'的?(?:有(?:哪些|什麼)(作業|公告|測驗|教材)|(作業|公告|測驗|教材)(?:有哪些|清單))', text)
+        if match:
+            noun = match[1] or match[2]
+            matches.append((course, noun, LIST_TOOLS[noun]))
+    return matches[0] if len(matches) == 1 else None
+
+
+def list_answer(course, noun, records):
+    if any(row.get('course_id') != course['course_id'] or not row.get('title') for row in records):
+        raise ModelError('清單缺少標題或課程範圍不符。')
+    return f"{course['name']}的{noun}共 {len(records)} 筆。" + ''.join(f"\n- {row['title']}" for row in records)
+
+
+def previous_course(history, courses):
+    previous = next((m['content'] for m in reversed(history) if m['role'] == 'user'), '')
+    named = [c for c in courses if c['name'] in previous]
+    return named[0] if len(named) == 1 else None
+
+
+def verified_followup(request, courses, focus, calls):
+    # A pending selection must never be resolved by the model alone.
+    if focus.get('candidates') or len(calls) != 1:
+        return None
+    course = previous_course(request.history, courses)
+    if not course:
+        return None
+    text = re.sub(r'\s+', '', request.question).rstrip('？?。')
+    if not text.startswith(('那門課', '這門課')):
+        return None
+    text = re.sub(r'^(?:那|這)門課', course['name'], text)
+    spec = course_list(text, [course])
+    if spec and calls[0]['tool'] == spec[2] and calls[0]['course_id'] == course['course_id']:
+        return spec
+    return None
 
 OVERVIEW = re.compile(r'我?(?:現在|目前)?還?(?:應該|該|需要|要)(?:完成|做|處理)(?:什麼|哪些事|哪些事情)')
 
@@ -36,7 +79,7 @@ def pending_list(courses, assignments, reference_time, scope, *, due_only=False)
              '依繳交紀錄整理，未繳不一定代表沒做完。課程清單與個人待辦分開計算。']
     target = '今天到期'
     if scope.start:
-        span = str(scope.start) if not scope.week else f'{scope.start} 至 {scope.end}'
+        span = str(scope.start) if scope.start == scope.end else f'{scope.start} 至 {scope.end}'
         target = span + ' 到期'
     groups = {key: [] for key in (target, '已逾期', '期限待確認', '其他日期到期', '繳交狀態不明')}
     records = []
@@ -56,7 +99,7 @@ def pending_list(courses, assignments, reference_time, scope, *, due_only=False)
             group = '繳交狀態不明'
         elif due and scope.start and scope.start <= due.date() <= scope.end:
             group = target
-        elif due_only and due:
+        elif due_only and due and not (scope.cutoff and item['deadline_status'] == 'overdue'):
             continue
         elif item['deadline_status'] == 'overdue':
             group = '已逾期'
@@ -79,28 +122,96 @@ def pending_list(courses, assignments, reference_time, scope, *, due_only=False)
         lines.insert(0, f'{span} 到期且未繳的作業有 {len(groups[target])} 筆。')
     if scope.start and not groups[target]:
         lines.insert(0, f'目前查不到確定在 {span} 到期的未繳作業。')
+    if scope.cutoff:
+        boundary = scope.end + timedelta(days=1)
+        lines.insert(0, f'「{scope.cutoff}」按 {boundary} 計算，查到 {scope.end} 為止，不含 {boundary} 當天。先前逾期的未繳作業另列。')
     for heading, entries in groups.items():
         if entries:
             lines.append('**' + heading + '**\n' + '\n'.join('- ' + label for _, label in sorted(entries)))
     return {'answer': '\n\n'.join(lines), 'dataset': 'assignments', 'records': records, 'homework_facts': facts}
 
 
-async def direct_course_lookup(question, rows, reader, reference_time, *, history=()):
+def task_deadlines(records, end, now, names=None):
+    scheduled, undated, included = [], [], []
+    for row in records:
+        if row['status'] == 'done':
+            continue
+        title = (names or {}).get(row['task_id'], row['title'])
+        label = title + {'waiting': '（等待中）', 'in_progress': '（進行中）'}.get(row['status'], '')
+        if not row.get('deadline'):
+            undated.append(label)
+            included.append(row)
+            continue
+        due = datetime.fromisoformat(row['deadline'])
+        if now.tzinfo:
+            due = due.astimezone(now.tzinfo) if due.tzinfo else due.replace(tzinfo=now.tzinfo)
+        else:
+            due = due.replace(tzinfo=None)
+        if end is None or due.date() <= end:
+            included.append(row)
+            scheduled.append((due, label + ('（已逾期）' if due < now else '')))
+    lines = [f'- {due:%Y-%m-%d %H:%M}｜{label}' for due, label in sorted(scheduled)]
+    if not lines:
+        lines.append('此期限前沒有已登錄截止時間的未完成待辦。' if end else '沒有已設定期限的未完成待辦。')
+    if undated:
+        lines.append('未設定期限，另列供確認：' + '、'.join(undated))
+    return '\n'.join(lines), included
+
+
+async def direct_course_lookup(question, rows, reader, reference_time, *, history=(), focus=None):
     now = datetime.fromisoformat(reference_time)
     scope = extract(question, now.date())
     if not scope:
         return None
     text = scope.text
+    if rows and timetable.matches(scope):
+        return await timetable.timetable(scope, rows, reader)
     if not scope.start:
+        if re.fullmatch(r'(?:我的?|個人)?(?:待辦(?:事項)?(?:清單|有哪些)|還?有哪些待辦(?:事項)?)', text):
+            data = await reader.call('personal_tasks', {'course_id': None})
+            summary, included = task_deadlines(data['records'], None, now, data.get('display_names'))
+            return dict(answer=f'已保存的未完成個人待辦共 {len(included)} 筆。\n\n' + summary,
+                        dataset='personal_tasks', records=included, routing={'intent': 'personal_tasks'})
+        if text.startswith(('那門課', '這門課')):
+            course = previous_course(history, rows)
+            if not course or not focus or not focus.get('confirmed'):
+                return None
+            cid = course['course_id']
+            if focus.get('candidates') != [{'type': 'course', 'course_id': cid, 'entity_id': cid}]:
+                return None
+            text = re.sub(r'\s+', '', course['name']) + text[3:]
+        spec = course_list(text, rows)
+        if spec:
+            course, noun, tool = spec
+            records = (await reader.call(tool, {'course_id': course['course_id']}))['records']
+            return {'answer': list_answer(course, noun, records), 'dataset': tool, 'records': records,
+                    'routing': {'intent': 'course_list'}, 'course_id': course['course_id']}
+        matches = [c for c in rows if re.fullmatch(re.escape(re.sub(r'\s+', '', c['name'])) +
+                   r'的?(?:還)?有哪些(?:作業|功課)(?:還)?(?:沒交|未繳|沒繳)', text)]
+        if len(matches) == 1:
+            work = await reader.call('course_work', {'course_id': matches[0]['course_id']})
+            result = pending_list(matches, work['records'], reference_time, scope)
+            if result:
+                result['answer'] = matches[0]['name'] + '\n\n' + result['answer']
+                result['course_id'] = matches[0]['course_id']
+            return result
         detail = await course_detail(text, rows, reader)
         if detail is not None or re.search(r'教室|上課|老師|教師|地點|誰教', text):
             return detail
     if any(re.sub(r'\s+', '', r['name']) in text for r in rows if r.get('name')):
         return None
+    combined = bool(scope.cutoff and OVERVIEW.fullmatch(text))
+    if scope.cutoff and (scope.budget or not (combined or re.search(r'作業|功課', text))):
+        return None
     route = resolve_intent(scope, history)
     if not route:
         return None
     intent = route['intent']
+    if scope.cutoff:
+        if intent not in {'overview', 'due'}:
+            return None
+        intent = 'due'
+        route = {'intent': 'deadline_overview' if combined else intent, 'cutoff': scope.cutoff}
     if scope.budget and intent != 'plan':
         return None
     if scope.week and intent in {'plan', 'overview'}:
@@ -109,8 +220,17 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
         result = {'answer': f'共 {len(rows)} 門課。\n\n目前課程：\n' + '\n'.join('- '+r['name'] for r in rows),
                   'dataset': 'courses', 'records': rows}
     elif intent in {'pending', 'overview', 'due'}:
+        if combined:
+            tasks = (await reader.call('personal_tasks', {'course_id': None}))['records']
         work = await reader.call('course_work', {'course_id': None})
         result = pending_list(rows, work['records'], reference_time, scope, due_only=intent == 'due')
+        if result and combined:
+            summary, included = task_deadlines(tasks, scope.end, now)
+            result['answer'] += '\n\n**個人待辦**\n\n' + summary
+            result['answer'] += '\n\n以上涵蓋課程作業與個人待辦。僅在公告中提及的事項未另外統計。'
+            result['extra_sources'] = [{'tool': 'personal_tasks', 'section': 'personal_tasks',
+                                       'course_id': task.get('course_id'), 'id': task['task_id'],
+                                       'title': task['title']} for task in included]
         if result and intent == 'overview':
             day = scope.start or now.date()
             plan = await calculate('plan', day, day, reader, now)

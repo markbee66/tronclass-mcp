@@ -239,6 +239,16 @@ def check_answer(answer, facts, unmatched=()):
     """Findings for one written answer; an empty list means nothing contradicted the evidence."""
     from tronclass.homework_facts import check_homework_counts
     findings = check_homework_counts(answer,facts.get('homework_facts'),facts['course_names'].values())
+    for match in re.finditer(r'(?<!\d)(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?'
+                             r'[ \t*]*[（(]?[ \t]*(?:星期|禮拜|週)([一二三四五六日天])', answer):
+        try:
+            day = datetime(*map(int, match.groups()[:3])).date()
+        except ValueError:
+            continue
+        actual = '一二三四五六日'[day.weekday()]
+        if match[4].replace('天', '日') != actual:
+            findings.append(dict(code='wrong_weekday', entity=str(day), stated=match[4],
+                                 detail=f'{day} 是星期{actual}，回答寫成星期{match[4]}。'))
     assignments = facts['assignments']
     aliases = [(key, compact(item['short'])) for key, item in assignments.items()]
     aliases += [(key, compact(item['title'])) for key, item in assignments.items()]

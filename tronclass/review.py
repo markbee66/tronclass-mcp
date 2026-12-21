@@ -74,6 +74,13 @@ UNAVAILABLE_NOTE = '（查核代理未完成審查，本輪只經程式核對。
 
 def reviewer_for(client):
     """The client that runs reviewer requests: the same model service as the other roles."""
+    from copy import copy
+    from dataclasses import replace
+    from tronclass.llm import HttpModelClient
+    if isinstance(client, HttpModelClient) and client.settings.timeout_seconds > 60:
+        reviewer = copy(client)
+        reviewer.settings = replace(client.settings, timeout_seconds=60)
+        return reviewer
     return client
 
 
@@ -104,6 +111,8 @@ def plan_review_messages(conversation, plan_text, evidence, program_findings, re
 def answer_review_messages(conversation, answer, course_data, program_findings, reference_time,
                            schema=ANSWER_REVIEW_SCHEMA):
     system = (f'{ANSWER_REVIEW_PROMPT}\n\n本次情境時間：{reference_time}'
+              + ('\nofficial_announcements_from 指向 tool_results 中相同的完整公告清單，索引從 0 開始。'
+                 if 'official_announcements_from' in course_data else '')
               + escaped('conversation', conversation) + escaped('course_data', course_data)
               + escaped('answer', answer) + escaped('program_findings', for_model(program_findings))
               + f'\n\n請依照此 JSON Schema 輸出\n{serialize_snapshot(schema)}')
