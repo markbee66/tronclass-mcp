@@ -39,6 +39,20 @@ The web app tries exact rules first. Eligible short questions are compared with 
 
 Each question ran once before ten measured repetitions on a shared local stdio MCP host with sample data and isolated planner storage. The first question took 1.521 s including startup. All five used local embeddings with zero generative calls. These examples measure backend time only and do not establish accuracy on unseen questions. Run tests/test_semantic_routes.py after installing the assets to exercise the actual encoder.
 
+## Cross-provider routing check
+
+Using both Cloudflare Workers configurations (Qwen3.8 27B and GLM4.7 Flash), run each prompt below with no history, isolated planner storage and real local stdio MCP. Intercept generation at the client boundary. The two configurations made identical routing decisions in all 25 cases. This checks routing only. It does not measure remote model quality or generalization to arbitrary wording.
+
+| Expected path | Prompts |
+| --- | --- |
+| Local homework and daily planning | 早安我需要完成甚麼、早安我今天要完成甚麼作業、我今天要完成的作業 |
+| Local availability | 今天什麼時候有空、我今天可以讀多久 |
+| Local workload | 這星期忙得完嗎、這週時間夠用嗎、我這週工作量大嗎 |
+| Other local reads and planning | 我選了哪些科目、今天要處理哪些事情、我今天有什麼作業到期、還有哪些功課沒做完、資料結構是誰教的呀、資料結構在哪間教室、我這學期上了哪些課 |
+| Regular flow, generation intercepted | 我今天有什麼、我今天排了什麼、幫我更新待辦、我今天有幾堂課、哪些課程有作業、我已經修了哪些課、明天有哪些作業沒交、我今天還有幾小時能做統計、早安、我今天要完成什麼作業並保存 |
+
+An unscoped opening question now explicitly states the default date assumption. Its response separates today's tentative schedule from unsubmitted assignments across all dates. With prior turns, the same unscoped follow-up retains the regular context-aware flow.
+
 ## Earlier exact lookup measurements
 
 A prior chat log for 我今天要完成什麼作業 recorded 72.236 s including four model calls (72.1046 s). This is a historical example, not a controlled comparison. The following backend measurements used the sample course database, isolated planner storage, a real local stdio MCP server and a client that raises on any model request. The first call included MCP startup (1.538 s). Each subsequent row reports 20 warm measurements excluding browser rendering.

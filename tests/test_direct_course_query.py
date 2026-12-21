@@ -82,3 +82,21 @@ def test_room_change_notice_preserves_model_evidence_reconciliation(monkeypatch)
             return {'records':[{'title':'教室異動','content':'上課地點改為另一間教室。'}]}
     rows = [{'course_id':'C01','name':'資料結構'}]
     assert asyncio.run(direct_course_lookup('資料結構的教室在哪裡？', rows, Reader(), Settings().reference_time)) is None
+
+
+def test_unscoped_followup_keeps_history():
+    from tronclass.direct_query import direct_course_lookup
+    history = [{"role": "user", "content": "只看明天的統計學"}]
+    assert asyncio.run(direct_course_lookup("我需要完成甚麼", [], None, Settings().reference_time,
+                                            history=history)) is None
+
+
+@pytest.mark.parametrize("question,expected", [
+    ("請問資料結構在哪上課？", "理工大樓 301"),
+    ("資料結構是誰教的呀", "林志明"),
+    ("資料結構在哪間教室", "理工大樓 301"),
+])
+def test_course_detail_variants(question, expected):
+    s = Settings(direct_course_queries=True)
+    result = create_backend(s, client=Forbidden()).answer(AnswerRequest(question, s.student_id, s.reference_time))
+    assert expected in result.answer and result.metadata["model_calls"] == 0

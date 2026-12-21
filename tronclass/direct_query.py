@@ -11,7 +11,9 @@ from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v4'
+VERSION = 'direct-course-lookup:v5'
+
+OVERVIEW = re.compile(r'我?(?:現在|目前)?還?(?:應該|該|需要|要)(?:完成|做|處理)(?:什麼|哪些事|哪些事情)')
 
 PENDING = re.compile(
     r'(?:我今天|今天我|今天|我)?還?(?:'
@@ -71,7 +73,7 @@ def pending_list(courses, assignments, reference_time, today):
     return {'answer': '\n\n'.join(lines), 'dataset': 'assignments', 'records': records, 'homework_facts': facts}
 
 
-async def direct_course_lookup(question, rows, reader, reference_time):
+async def direct_course_lookup(question, rows, reader, reference_time, *, history=()):
     text = question.strip().rstrip('？?。！!').strip()
     # Trim only a greeting at the beginning. Keep every subsequent clause.
     for greeting in sorted(GREETINGS, key=len, reverse=True):
@@ -83,7 +85,10 @@ async def direct_course_lookup(question, rows, reader, reference_time):
     text = re.sub(r'\s+', '', text)
     text = re.sub(r'[呢啊呀啦]$', '', text)
     text = re.sub(r'^(?:請問|請?幫我(?:查詢|列出|查一下)|請?告訴我|請?查詢|請)?', '', text)
-    text = text.replace('甚麼', '什麼')
+    text = text.replace('甚麼', '什麼').replace('星期', '週')
+    # A short, unscoped follow-up can refer to an earlier course or date.
+    if history and OVERVIEW.fullmatch(text):
+        return None
     result = await exact_lookup(text, rows, reader, reference_time)
     if result is not None or re.search(r'教室|上課|老師|教師|地點', text):
         return result
@@ -138,17 +143,23 @@ async def calculate(intent, text, reader, reference_time):
 
 
 async def exact_lookup(text, rows, reader, reference_time):
-    due_today = re.fullmatch(r'(?:我)?今天有哪些作業(?:到期|截止)', text)
+    overview = OVERVIEW.fullmatch(text)
+    if overview:
+        text = '我今天要完成什麼作業'
+    due_today = re.fullmatch(r'(?:我)?今天有(?:哪些|什麼)(?:作業|功課)(?:到期|截止)', text)
     today_work = re.fullmatch(r'(?:我今天|今天我?)(?:應該|該|需要|要)(?:完成|做)什麼', text)
-    if PENDING.fullmatch(text) or due_today or today_work:
+    daily_list = re.fullmatch(r'(?:我今天|今天我?)(?:需要|應該|要|該)(?:完成|做|處理)的(?:作業|功課)(?:有哪些)?', text)
+    if PENDING.fullmatch(text) or due_today or today_work or daily_list:
         work = await reader.call('course_work', {'course_id': None})
         result = pending_list(rows, work['records'], reference_time, '今天' in text)
-        if result and '今天' in text and re.search(r'完成|要做|需要做|該做', text):
+        if result and '今天' in text and re.search(r'完成|要做|需要做|該做|處理', text):
             day = datetime.fromisoformat(reference_time).date().isoformat()
             plan = await reader.call('task_plan', {'course_id': None, 'date': day})
             if plan['date'] != day:
                 raise ModelError('排程日期與本次查詢不符。')
             heading = '**今日個人安排**（依已登錄待辦、進度及可用時間試算，未登錄的作業不會自動排入。）'
+            if overview:
+                heading = '未指定日期，先列今天的個人安排及所有未繳作業。\n\n' + heading
             summary = render_plan(plan) if plan['scheduled'] or plan['unscheduled'] else '沒有可排入的已登錄待辦。'
             result['answer'] = heading + '\n\n' + summary + '\n\n**課程繳交紀錄**\n\n' + result['answer']
         return result
@@ -158,9 +169,9 @@ async def exact_lookup(text, rows, reader, reference_time):
     matches=[]
     for row in rows:
         name=re.escape(re.sub(r'\s+','',row['name']))
-        if re.fullmatch(name+r'(?:的)?(?:教室在哪裡|在哪裡上課|上課地點)',text):
+        if re.fullmatch(name+r'(?:的)?(?:教室在哪[裡裏邊]?|在哪[裡裏邊]?上課|在哪間教室(?:上課)?|上課地點)',text):
             matches.append((row,'room'))
-        elif re.fullmatch(name+r'(?:的)?(?:授課)?(?:老師|教師)是誰',text):
+        elif re.fullmatch(name+r'(?:的)?(?:(?:授課)?(?:老師|教師)是誰|是誰教的?|誰教的?)',text):
             matches.append((row,'teacher'))
     if len(matches)!=1:
         return None

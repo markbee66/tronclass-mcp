@@ -274,7 +274,7 @@ class CourseAssistant(System1Assistant):
         if self.settings.direct_course_queries:
             from tronclass.direct_query import direct_course_lookup, VERSION, DirectReader
             reader = DirectReader(RoleGateway(gateway, 'retriever', trace))
-            direct = await direct_course_lookup(request.question, course_data['records'], reader, request.reference_time)
+            direct = await direct_course_lookup(request.question, course_data['records'], reader, request.reference_time, history=request.history)
             if direct is not None:
                 evidence = [{**course_data, 'tool': 'courses'}, *reader.results]
                 elapsed = time.perf_counter()-started
