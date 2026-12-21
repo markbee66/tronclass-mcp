@@ -86,8 +86,15 @@ def test_each_answer_shows_its_collaboration_log_and_exports_it(monkeypatch):
     app.selectbox(key='ollama_mode').select('本機 Ollama').run()
     app.chat_input[0].set_value('資料結構有什麼公告？').run()
     assert not app.exception and not app.error
+    direct = app.session_state['records'][-1]['result']['metadata']
+    assert direct['model_calls'] == 0
+    assert direct['mcp']['executed_tools'] == ['courses', 'announcements']
+    app.chat_input[0].set_value('資料結構的公告有哪些重點需要注意？').run()
+    assert not app.exception and not app.error
     assert any(item.value == '**協作紀錄**' for item in app.markdown)
-    table = next(frame.value for frame in app.dataframe if '角色' in frame.value.columns)
+    tables = [frame.value for frame in app.dataframe if '角色' in frame.value.columns and '階段' not in frame.value.columns]
+    assert list(tables[0]['角色']) == ['context', 'retriever']
+    table = tables[1]
     assert list(table['角色']) == ['context', 'context', 'context', 'planner', 'plan_checker', 'plan_reviewer',
                                   'retriever', 'answerer', 'answer_checker', 'answer_reviewer']
     exported = app.session_state['records'][-1]['result']['metadata']

@@ -142,7 +142,8 @@ def test_model_failure_keeps_mcp_alive_and_does_not_retain_model_clients(monkeyp
         reference = weakref.ref(model)
         backend = create_backend(settings, client=model, mcp_host=host)
         answer = backend.answer(request)
-        assert answer.metadata["mcp"]["executed_tools"] == ["courses", "assignments", "personal_tasks", "personal_tasks"]
+        assert answer.metadata["mcp"]["executed_tools"] == ["courses", "assignments", "personal_tasks"]
+        assert answer.metadata['execution_context']['reused_tools'] == ['personal_tasks']
         assert len(starts) == 1
         del model, backend
         gc.collect()

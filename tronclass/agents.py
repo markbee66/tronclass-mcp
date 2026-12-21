@@ -5,6 +5,7 @@ Each model stage is checked by the program; complex stages are also judged by a 
 same role once (the only step allowed to return to an earlier role), then the program checks again.
 """
 import time
+from copy import deepcopy
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -132,8 +133,9 @@ def output_summary(tool, data):
 class RoleGateway:
     """A gateway view for one role: calls outside the role's permission are refused before reaching MCP."""
 
-    def __init__(self, gateway, role, trace):
+    def __init__(self, gateway, role, trace, *, turn_reads=None):
         self.gateway, self.role, self.trace = gateway, role, trace
+        self.turn_reads = turn_reads
 
     @property
     def tools(self):
@@ -144,7 +146,18 @@ class RoleGateway:
         if not allowed(self.role, tool, self.gateway.tools):
             self.trace.record(self.role, 'call', tool=tool, decision='denied', outcome='not_run', summary={'input': inputs})
             raise ModelError(f'角色 {self.role} 無權使用工具 {tool}，未執行。')
+        # Permission checks precede reuse. Only the current answer's context may seed this map.
+        reusable = self.turn_reads is not None and tool in {'courses', 'assignments', 'personal_tasks'}
+        if reusable:
+            key = (tool, serialize_snapshot(arguments))
+            if self.role == 'retriever' and key in self.turn_reads:
+                data = deepcopy(self.turn_reads[key])
+                self.trace.record(self.role, 'reuse', tool=tool,
+                                  summary={'input': inputs, 'reused_from': 'context', **output_summary(tool, data)})
+                return data
         with self.trace.timed(self.role, 'call', tool=tool, summary={'input': inputs}) as summary:
             data = await self.gateway.call(tool, arguments)
             summary.update(output_summary(tool, data))
+            if reusable and self.role == 'context':
+                self.turn_reads[key] = data
         return data

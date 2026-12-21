@@ -89,7 +89,10 @@ def plan_view(plan, *, lang='zh', show_identifiers=False, names=None, recalled=N
     budget = minutes(plan['time_budget_minutes'], lang) if plan['time_budget_minutes'] is not None else tr('依已登錄時段', lang)
     view = dict(
         title=tr('{date} 預計安排', lang, date=cell(plan['date'], lang)),
-        notice=tr('以下是依已保存待辦產生的計畫。本輪未修改實際進度，也未新增行事曆事件。', lang),
+        notice=(tr('可試排 {count} 段，共 {minutes} 分鐘。本輪未修改進度或行事曆。', lang,
+                   count=len(plan['scheduled']), minutes=plan['total_minutes']) if plan['scheduled'] else
+                tr('這天沒有登錄可用時段，或已登錄的時段已結束。', lang) if not plan['available_minutes'] else
+                tr('已有可用時段，但目前沒有符合條件的待辦可排入。', lang)),
         totals=tr('已登錄可用時間 {available} 分鐘；本次預算 {budget}；預計投入 {planned} 分鐘；本次可排餘額 {left} 分鐘。', lang,
                   available=plan['available_minutes'], budget=budget, planned=plan['total_minutes'],
                   left=plan['remaining_minutes']),

@@ -30,6 +30,7 @@ def test_rooms_survive_settings_planner_and_new_page_with_separate_histories(mon
     app.selectbox(key="ollama_mode").select("本機 Ollama").run()
     first = app.session_state["chat_room"]
     app.chat_input[0].set_value("作業二").run()
+    app.checkbox(key="manual_thinking_override").check().run()
     app.selectbox(key="thinking_ollama").select("low").run()
     app.text_input(key="task_title").set_value("新增後保留對話")
     button(app, "新增待辦").click().run()

@@ -20,6 +20,7 @@ WORKERS_THINKING_MODES = {
     "@cf/zai-org/glm-4.7-flash": ("default", "on", "off"),
 }
 REMOTE_OLLAMA_MODEL = "tronclass-system1:latest"
+REMOTE_OLLAMA_THINKING_PROFILE = "qwen3.8-27b"
 ZEROTIER_GATEWAY_URL = "http://10.152.227.98:8080/v1"
 # Ollama /v1/chat/completions thinking control. "default" sends nothing, so the
 # model's own setting applies; native /api/chat "think" is not used on /v1.

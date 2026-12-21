@@ -20,7 +20,8 @@ def test_sidebar_levels_reach_both_model_stages_without_restarting_mcp(model_ser
     assert choice.options == ["模型預設", "關閉（非思考）", "低（low）", "中（medium）", "最高（xhigh）"]
     assert choice.value == "default"
     host = app.session_state["_mcp_host"]
-    choice.select(level).run()
+    app.checkbox(key="manual_thinking_override").check().run()
+    app.selectbox(key="thinking_ollama").select(level).run()
     app.chat_input[0].set_value("統計學的更正公告是什麼？").run()
     assert not app.exception and not app.error
     payloads = [body for _, body in state["requests"] if body is not None]

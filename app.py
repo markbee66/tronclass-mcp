@@ -109,6 +109,10 @@ def run_summary(result):
     meta = result["metadata"]
     timing = meta.get("timing") or {}
     if meta.get("model_called") is False and meta.get('route') == 'direct_course_lookup':
+        if (meta.get('local_routing') or {}).get('model'):
+            return tr('本機語意辨識 · MCP 工具 · 免用生成式模型 · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
+        if meta.get('mcp_called'):
+            return tr('程式直接查詢，經 MCP，未呼叫模型 · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
         return tr('程式直接查詢，未呼叫模型或 MCP · 總計 {seconds:.2f} 秒',seconds=result['elapsed_seconds'])
     if meta.get("model_called") is False:
         return tr("未呼叫模型 · 寒暄快速回覆，未讀取課程資料 · 總計 {seconds:.2f} 秒", seconds=result['elapsed_seconds'])
@@ -159,8 +163,8 @@ def render_record(result, number):
     st.caption(run_summary(result))
     meta = result["metadata"]
     advice = meta.get('thinking_advice')
-    if advice and advice.get('supported'):
-        applied = '本輪免模型，未套用' if meta.get('model_called') is False else '已自動套用' if advice['applied'] else '保留手動設定'
+    if advice and advice.get('supported') and meta.get('model_called') is not False:
+        applied = '已自動套用' if advice['applied'] else '保留手動設定'
         st.caption(tr('思考建議：{level}；{reason}；{applied}',level=advice['recommended'],
                       reason=tr(advice['reason']),applied=tr(applied)))
     if not (result["sources"] or result["tool_calls"] or meta.get("updates") or meta.get("collaboration")):
@@ -231,7 +235,6 @@ class ProgressDisplay:
             self.waiting.stop()
             self.status.update(label=tr("{stage}失敗（{seconds} 秒）", stage=stage, seconds=seconds),
                                state="error", expanded=True)
-            self.status.write(tr_message(event["error"]))
 
     def finish(self):
         self.waiting.stop()
@@ -488,6 +491,9 @@ def main():
             max_tokens = int(st.number_input(tr("最大輸出 token"), min_value=1,
                 value=defaults.max_tokens or 8192, step=1024, key=f"max_tokens_{provider}")) if limit_output else None
             st.caption(tr("未勾選時由模型決定輸出長度；仍受模型上下文及連線服務限制。"))
+        manual_thinking_override = (st.checkbox(tr('手動覆寫思考程度'),value=False,
+                                                key='manual_thinking_override')
+                                    if provider in {'ollama','cloudflare_workers'} else False)
         thinking = "default"
         timeout_seconds = defaults.timeout_seconds
         if provider == "cloudflare_workers":
@@ -499,13 +505,13 @@ def main():
                 thinking = st.selectbox(tr("思考模式"), config.WORKERS_REASONING_LEVELS,
                                        index=(config.WORKERS_REASONING_LEVELS.index(defaults.thinking)
                                               if defaults.thinking in config.WORKERS_REASONING_LEVELS else 0),
-                                       format_func=lambda k: tr(THINKING_LABELS[k]), key="thinking_cloudflare_workers")
+                                       format_func=lambda k: tr(THINKING_LABELS[k]), key="thinking_cloudflare_workers", disabled=not manual_thinking_override)
                 st.caption(tr("Qwen 模型預設為 xhigh；降低努力值可能影響回答品質，也不保證整題更快。"))
             else:
                 glm_modes = {"default": tr("模型預設"), "on": tr("開啟思考"), "off": tr("關閉（非思考）")}
                 thinking = st.selectbox(tr("思考模式"), list(glm_modes), format_func=glm_modes.get,
                                        index=list(glm_modes).index(defaults.thinking) if defaults.thinking in glm_modes else 0,
-                                       key="thinking_cloudflare_workers_glm")
+                                       key="thinking_cloudflare_workers_glm", disabled=not manual_thinking_override)
                 st.caption(tr("GLM 提供思考開／關，沒有 low／medium／xhigh 努力值；關閉思考可能影響複雜問題的回答品質。"))
         if provider == "ollama":
             default_thinking = "medium" if defaults.thinking == "on" else defaults.thinking
@@ -514,22 +520,23 @@ def main():
                 del st.session_state["thinking_ollama"]
                 default_thinking = "medium"
             thinking = st.selectbox(tr("思考模式"), list(THINKING_LABELS), format_func=lambda k: tr(THINKING_LABELS[k]),
-                                    index=list(THINKING_LABELS).index(default_thinking), key="thinking_ollama",
+                                    index=list(THINKING_LABELS).index(default_thinking), key="thinking_ollama", disabled=not manual_thinking_override,
                                     help=tr("模型預設沿用伺服器設定；關閉、低、中與最高需模型服務支援。"))
             st.caption(tr("Qwen3.8 的模型預設為 xhigh；降低思考強度不保證整體回答更快。"))
         thinking_profile = ''
-        if provider == 'ollama' and model not in MODELS:
+        if provider == 'ollama' and remote:
+            thinking_profile = config.REMOTE_OLLAMA_THINKING_PROFILE
+        elif provider == 'ollama' and model not in MODELS:
             profiles = {'':'未指定模型種類','qwen3.8-27b':'Qwen3.8 27B','glm-4.7-flash':'GLM4.7 Flash'}
             thinking_profile = st.selectbox(tr('思考能力對應的模型種類'),list(profiles),
                 format_func=lambda key: tr(profiles[key]),key='thinking_model_profile')
             st.caption(tr('自訂模型名稱無法辨識底層種類，請依實際安裝的模型指定；這不會切換遠端模型。'))
         supported_thinking = provider != 'cloudflare' and (model in MODELS or bool(thinking_profile))
-        auto_thinking = st.checkbox(tr('依問題自動套用思考建議'),value=defaults.auto_thinking,
-                                   disabled=not supported_thinking,key='auto_thinking') and supported_thinking
-        st.caption(tr('不另呼叫 AI 分類；自動模式優先於手動思考設定。這是規則建議，尚未證明能提升正確率或速度。'))
-        direct_course_queries = st.checkbox(tr('簡單課程資訊直接查詢（免 AI 與 MCP）'),
-                                           value=defaults.direct_course_queries,key='direct_course_queries')
-        st.caption(tr('僅適用明確的課程清單、教室或授課教師查詢；模糊問題、作業期限與資料修改仍走原流程。'))
+        auto_thinking = bool(supported_thinking and not manual_thinking_override)
+        direct_course_queries = True
+        st.caption(tr('預設依問題自動選擇思考程度；簡單課程資訊會自動直接查詢，不需要勾選。'))
+        if not supported_thinking and provider != 'cloudflare':
+            st.caption(tr('尚未確認底層模型種類，暫時沿用原思考設定；請在連線資料確認一次模型種類。'))
         reference_time = st.text_input(tr("固定情境時間"), value=defaults.reference_time, key="reference_time")
         st.caption(tr("這是模擬資料的參考時間，非電腦目前時間。比較測試時請維持相同設定。"))
 
@@ -638,6 +645,11 @@ def main():
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),
                 file_name="tronclass_conversation.json", mime="application/json",
             )
+        if room.get('failures'):
+            with st.expander(tr("近期失敗診斷")):
+                st.json(room['failures'], expanded=False)
+                st.download_button(tr("下載失敗診斷"), json.dumps(room['failures'], ensure_ascii=False, indent=2),
+                                   file_name='failure_diagnostics.json', mime='application/json')
         if remote and not connection_error and not st.session_state.get("ollama_connected"):
             st.info(tr("請先按「檢查連線」，確認遠端服務提供指定模型。"))
         model_ready = not connection_error and bool(settings.model and settings.base_url) and (
@@ -684,7 +696,7 @@ def main():
         except ConversationError as exc:
             st.error(tr_message(str(exc)))
         question = st.chat_input(tr("例如：資料結構作業三什麼時候截止？"), disabled=not can_chat or bool(pending))
-        if st.session_state.failed_question and st.button(tr("重新送出上一題"), disabled=not can_chat):
+        if st.session_state.failed_question and st.button(tr("重新送出上一題"), disabled=not model_ready):
             question = st.session_state.failed_question
         if can_chat and not pending and question and question.strip():
             try:
@@ -704,11 +716,7 @@ def main():
                                     saved_plans=saved_plans(latest_room["records"]))
             with st.chat_message("user"):
                 st.markdown(question)
-            if not model_ready:
-                from tronclass.direct_query import direct_course_lookup
-                if direct_course_lookup(question,CourseRepository(settings.db_path),settings.student_id) is None:
-                    st.warning(tr('這個問題需要模型，請先完成連線設定。'))
-                    st.stop()
+            from tronclass.assistant import CourseAssistant, ModelRequired
             status_message = (tr("正在等待 Workers AI 回應…單次請求逾時設定 {seconds:g} 秒。", seconds=settings.timeout_seconds)
                               if provider == "cloudflare_workers" else tr("處理中…"))
             status = st.status(status_message, expanded=True)
@@ -722,14 +730,28 @@ def main():
                         st.caption(tr('思考建議：{level}；{reason}；{applied}',level=advice['recommended'],
                             reason=tr(advice['reason']),applied=tr('自動模式（需要模型時套用）' if settings.auto_thinking else '保留手動設定')))
                     client = create_model_client(settings, api_key=api_key)
-                    result = create_backend(settings, client=client, mcp_host=mcp_host).answer(request, progress=report)
+                    backend = (create_backend(settings, client=client, mcp_host=mcp_host) if model_ready else
+                               CourseAssistant(settings, client=client, mcp_host=mcp_host, direct_only=True))
+                    result = backend.answer(request, progress=report)
                     if 'thinking_advice' not in result.metadata and advice['supported']:
                         result = replace(result,metadata={**result.metadata,'thinking_advice':advice})
                 report.finish()
+            except ModelRequired as exc:
+                report.abort(str(exc))
+                st.warning(tr(str(exc)))
+                st.stop()
             except (ModelError, DataError, ValueError, OSError) as exc:
                 report.abort(str(exc))
                 st.session_state.failed_question = question
                 st.error(tr_message(str(exc)))
+                if getattr(exc, 'diagnostics', None):
+                    diagnostics = redact_connection(exc.diagnostics, settings.base_url, api_key)
+                    try:
+                        conversations.save_failure(room['id'], latest_room['revision'], diagnostics)
+                    except ConversationError as storage_error:
+                        st.warning(tr_message(str(storage_error)))
+                    with st.expander(tr("本輪失敗診斷")):
+                        st.json(diagnostics)
             else:
                 # The plans themselves stay in their own answers' records; keep only the references here.
                 stored_request = {**asdict(request), "saved_plans": [

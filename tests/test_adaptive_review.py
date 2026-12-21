@@ -5,6 +5,22 @@ from scripted_model import Scripted, approve, ask, decisions, plan, truncated
 
 pytestmark = pytest.mark.review_agent
 
+
+@pytest.mark.parametrize('history', [[], [{'role': 'user', 'content': '你好'}]])
+def test_greeting_rejects_false_recall_even_after_approval(history):
+    model = Scripted([plan(recall_plan_ref=0), plan(reply='早安！今天想聊什麼？')], [approve()])
+    result = ask(model, '早安', history=history)
+    assert result.answer == '早安！今天想聊什麼？'
+    assert not result.metadata['recall']
+
+
+def test_repeated_greeting_recall_cannot_display_a_plan():
+    model = Scripted([plan(recall_plan_ref=0), plan(recall_plan_ref=1)], [approve()])
+    result = ask(model, '早安')
+    assert '已攔截' in result.answer
+    assert not result.metadata['recall']
+    assert model.kinds == ['plan', 'review', 'plan']
+
 CLASSROOM = plan([{'tool': 'courses', 'course_id': 'C01'}])
 QUESTION = '資料結構的教室在哪裡？'
 

@@ -45,6 +45,10 @@ class ConversationRepository:
                         name TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
                         focus TEXT NOT NULL DEFAULT '{}');
                     CREATE INDEX IF NOT EXISTS rooms_scope ON rooms(source_id, student_id);
+                    CREATE TABLE IF NOT EXISTS failures (
+                        id INTEGER PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+                        created_at TEXT NOT NULL, diagnostics TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS failures_room ON failures(room_id,id);
                     CREATE TABLE IF NOT EXISTS turns (
                         room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
                         sequence INTEGER NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
@@ -115,12 +119,26 @@ class ConversationRepository:
             row = con.execute("SELECT room_id FROM selections WHERE source_id=? AND student_id=?", self.scope).fetchone()
             return row[0] if row else None
 
+    def save_failure(self, room_id, revision, diagnostics):
+        encoded = json.dumps(diagnostics, ensure_ascii=False, allow_nan=False)
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            self._room(con, room_id, revision)
+            con.execute("INSERT INTO failures(room_id,created_at,diagnostics) VALUES (?,?,?)",
+                        (room_id,now(),encoded))
+            con.execute("DELETE FROM failures WHERE room_id=? AND id NOT IN "
+                        "(SELECT id FROM failures WHERE room_id=? ORDER BY id DESC LIMIT 20)", (room_id,room_id))
+
     def load(self, room_id):
         with self.connect() as con:
             con.execute("BEGIN")
             room = dict(self._room(con, room_id))
             turns = con.execute("SELECT * FROM turns WHERE room_id=? ORDER BY sequence", (room_id,)).fetchall()
+            failures = con.execute("SELECT created_at, diagnostics FROM failures WHERE room_id=? ORDER BY id DESC",
+                                   (room_id,)).fetchall()
         try:
+            room['failures'] = [dict(timestamp=row['created_at'], diagnostics=json.loads(row['diagnostics']))
+                                for row in failures]
             room["focus"] = json.loads(room["focus"])
             room["messages"] = [message for turn in turns for message in (
                 {"role": "user", "content": turn["question"]}, {"role": "assistant", "content": turn["answer"]})]
@@ -161,6 +179,7 @@ class ConversationRepository:
             con.execute("BEGIN IMMEDIATE")
             self._room(con, room_id, revision)
             con.execute("DELETE FROM turns WHERE room_id=?", (room_id,))
+            con.execute("DELETE FROM failures WHERE room_id=?", (room_id,))
             con.execute("UPDATE rooms SET revision=revision+1,focus='{}',updated_at=? WHERE id=?", (now(), room_id))
 
     def delete(self, room_id, revision):
