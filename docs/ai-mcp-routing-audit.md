@@ -65,3 +65,7 @@ A prior chat log for 我今天要完成什麼作業 recorded 72.236 s including 
 | 今天有哪些作業到期？ | courses, course_work | 22.7 ms | 25.5 ms | 0 |
 
 For presentation evidence, retain the actual before and after logs with route, tool names, model call count, reference time and elapsed time. Compare output correctness as well as latency. No remote model was contacted for this measurement.
+
+### Calendar scope and time limits
+
+The local reader extracts dates and a single time budget before intent matching. Relative dates use the scenario clock. The embedding model sees a normalized day or week label. Only the extracted dates and numeric budget supply tool arguments. Weekly availability clips registered intervals to the requested range. Workload remains cumulative through the end date. Daily plans use saved tasks and never persist predictions. Unsupported combinations return to the regular workflow. See tests/test_local_calendar.py for date rollover, deadline filtering and read-only boundaries.

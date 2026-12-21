@@ -15,7 +15,7 @@ EXAMPLES = {
     "pending": ["哪些功課還沒做完", "我有什麼東西還沒交", "我還欠哪些作業", "我有哪些功課還沒有交", "什麼作業尚未繳交", "我還有什麼作業要趕", "我還有哪些功課要繳"],
     "courses": ["我選了哪幾個科目", "這學期我上哪些課", "我的課程清單", "我修了哪幾門課", "這學期選了哪些課程"],
     "plan": ["我今天要處理什麼事", "今天我有什麼要忙", "幫我安排明天的讀書計畫", "今天怎麼安排時間", "今天該先做什麼"],
-    "availability": ["我今天幾點有空", "明天有空嗎", "今天能念多久", "今天有多少空閒時間", "我明天有哪些空檔", "今天有幾分鐘可以讀書"],
+    "availability": ["我今天幾點有空", "明天有空嗎", "今天能念多久", "今天可以讀多久", "今天有多少空閒時間", "我明天有哪些空檔", "今天有幾分鐘可以讀書"],
     "workload": ["這週忙得完嗎", "這禮拜來得及嗎", "這星期時間夠用嗎", "這週工作量排得完嗎", "這禮拜能消化多少工作量", "今天時間夠不夠用", "本週的待辦做得完嗎"],
     "other": ["我交了哪些作業", "今天有什麼課", "我已經做了什麼", "看之前排的計畫", "我如何繳交作業"],
 }
@@ -69,20 +69,21 @@ def scores(text):
         return {}
 
 
-# Restrict scope independently of similarity. Reject names, extra clauses, edits and dates.
-WORDS = re.compile(
-    r"(?:夠用|大|自己|想知道|時候|有空|幾點|讀|念|多久|處理|上|科目|忙得完|沒做完|大概|總共|到底|目前為止|我|的|有|還|能|可|以|要|需|該|應|幫|請|問|看|查|一下|多少|什麼|哪些|哪幾|幾|門|份|個|事|事情|"
-    r"了|呢|嗎|啊|一共|目前|現在|列出|告訴|這學期|本學期|選|修|課程|課|功課|作業|欠|尚未|未繳|還沒|沒有|"
-    r"東西|最近|交|繳|趕|今天|今日|明天|明日|這週|本週|這禮拜|本禮拜|時間|空檔|空閒|可用|時段|分鐘|小時|"
-    r"讀書|念書|安排|規劃|計畫|計劃|排程|排|忙|做|先|怎麼|工作量|負擔|待辦|消化|得|完|夠不夠|用|來得及)+")
+# Exclude unsupported scopes and operations, without requiring every word
+# to appear in a hand-maintained vocabulary.
+EXCLUDED = re.compile(
+    r'已經|已繳|已交|昨天|前天|下週|上週|上次|剛才|取消|新增|保存|修改|刪除|移除|更新|標記|寫入|'
+    r'存檔|儲存|順便|另外|以及|和待辦|或是|比較|衝突|補交|逾期|遲交|怎麼交|如何交|'
+    r'學(?:功課|作業)|(?:能|可以)做(?!什麼)|那門|這門|那個|這個|上一個|下一個|考試|成績|學分|'
+    r'不要|不想|不是|沒有要|上課|停課|作業[一二三四五六七八九十]|[0-9,，。;；:：]')
 PERIOD = re.compile(r"今天|今日|明天|明日|這週|本週|這禮拜|本禮拜")
 
 
 def classify(text):
     text = text.replace("星期", "週")
-    if len(text) > 40 or not WORDS.fullmatch(text):
+    if len(text) > 80 or EXCLUDED.search(text):
         return None
-    if not re.search(r"什麼|哪些|幾|多少|多久|嗎|怎麼|幫我|請|夠不夠|哪裡|來得及", text):
+    if not re.search(r"什麼|哪些|幾|多少|多久|嗎|怎麼|幫我|請|夠不夠|哪裡|來得及|何時|列出|安排|規劃|空檔|忙得完", text):
         return None
     periods = PERIOD.findall(text)
     if len(periods) > 1 or re.search(r"怎麼.*(?:交|繳)|沒交.*怎麼|沒有時間|沒有空|沒有要", text):
@@ -113,7 +114,7 @@ def classify(text):
     elif label == "availability":
         if not re.search(r"空|時間|多久|幾點|時段|小時|分鐘", text):
             return None
-        if not daily or re.search(r"安排|排程|計畫|計劃|夠不夠|來得及|工作量|待辦", text):
+        if not periods or re.search(r"安排|排程|計畫|計劃|夠不夠|來得及|工作量|待辦", text):
             return None
     elif label == "plan":
         if not re.search(r"要忙|忙什麼|安排|規劃|排程|計畫|計劃|處理|先做|要做|該做", text):

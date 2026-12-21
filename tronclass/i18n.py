@@ -593,6 +593,9 @@ EN = {
     "{minutes} 分鐘": "{minutes} min",
     "依已登錄時段": "registered free time",
     "{date} 預計安排": "Planned for {date}",
+    "可試排 {count} 段，共 {minutes} 分鐘。本輪未修改進度或行事曆。": "The proposed plan has {count} blocks totaling {minutes} minutes. Progress and calendar entries are unchanged.",
+    "這天沒有登錄可用時段，或已登錄的時段已結束。": "No time slots are registered for this day, or all registered slots have ended.",
+    "已有可用時段，但目前沒有符合條件的待辦可排入。": "Time is available, but no eligible tasks can be scheduled.",
     "以下是依已保存待辦產生的計畫。本輪未修改實際進度，也未新增行事曆事件。":
         "A plan built from your saved tasks. It did not change saved progress or add calendar events.",
     "已登錄可用時間 {available} 分鐘；本次預算 {budget}；預計投入 {planned} 分鐘；本次可排餘額 {left} 分鐘。":

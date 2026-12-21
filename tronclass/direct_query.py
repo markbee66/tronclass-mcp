@@ -2,27 +2,26 @@
 import re
 from datetime import datetime, timedelta
 from tronclass.planning import registered_intervals
-from tronclass.query_evidence import workload_period
+from tronclass.read_request import extract
 from tronclass.workload_view import render_workload
 from tronclass.semantic import classify
-from tronclass.system1 import GREETINGS
 
 from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v5'
+VERSION = 'direct-course-lookup:v6'
 
 OVERVIEW = re.compile(r'我?(?:現在|目前)?還?(?:應該|該|需要|要)(?:完成|做|處理)(?:什麼|哪些事|哪些事情)')
 
 PENDING = re.compile(
-    r'(?:我今天|今天我|今天|我)?還?(?:'
+    r'我?還?(?:'
     r'(?:要|需要|應該|該)(?:完成|做|交|繳交)(?:什麼|哪些)作業|'
     r'(?:有)?(?:什麼|哪些)作業(?:還|尚)?(?:沒交|沒繳|未繳交?|未完成|沒完成|(?:要|需要)(?:完成|做|交)的?)|'
     r'(?:有)?(?:什麼|哪些)(?:未繳交?|沒交|未完成)的?作業|未繳作業(?:清單)?)')
 
 
-def pending_list(courses, assignments, reference_time, today):
+def pending_list(courses, assignments, reference_time, scope, *, due_only=False):
     facts = build_homework_facts([{'tool': 'course_work', 'records': assignments}], reference_time)
     if not facts:
         return None
@@ -35,7 +34,11 @@ def pending_list(courses, assignments, reference_time, today):
     counts = facts['counts']
     lines = [f"截至 {now:%Y-%m-%d %H:%M}，課程作業未繳 {counts['unsubmitted']} 筆，繳交狀態不明 {counts['unknown']} 筆。",
              '依繳交紀錄整理，未繳不一定代表沒做完。課程清單與個人待辦分開計算。']
-    groups = {key: [] for key in ('今天到期', '已逾期', '期限待確認', '接下來到期', '繳交狀態不明')}
+    target = '今天到期'
+    if scope.start:
+        span = str(scope.start) if not scope.week else f'{scope.start} 至 {scope.end}'
+        target = span + ' 到期'
+    groups = {key: [] for key in (target, '已逾期', '期限待確認', '其他日期到期', '繳交狀態不明')}
     records = []
     for item in facts['assignments']:
         cid, aid = item['course_id'], item['assignment_id']
@@ -51,22 +54,31 @@ def pending_list(courses, assignments, reference_time, today):
         group = '期限待確認'
         if item['submission_state'] == 'unknown':
             group = '繳交狀態不明'
+        elif due and scope.start and scope.start <= due.date() <= scope.end:
+            group = target
+        elif due_only and due:
+            continue
         elif item['deadline_status'] == 'overdue':
             group = '已逾期'
-        elif item['deadline_status'] == 'due_today_time_unknown' or (due and due.date() == now.date()):
-            group = '今天到期'
+        elif not scope.start and (item['deadline_status'] == 'due_today_time_unknown' or
+                                  (due and due.date() == now.date())):
+            group = target
         elif due:
-            group = '接下來到期'
+            group = '其他日期到期'
         label = f"{names[cid]}｜{item['title']}"
         if due:
             label += f'（{due:%Y-%m-%d %H:%M}）'
+        if group == target and item['deadline_status'] == 'overdue':
+            label += '（已逾期）'
         if notice:
             label += '  \n  公告原文：' + notice['content']
         elif row.get('note'):
             label += '  \n  備註：' + row['note']
         groups[group].append((due.isoformat() if due else '', label))
-    if today and not groups['今天到期']:
-        lines.append('在期限明確的未繳作業中，今天沒有接下來要截止的項目。')
+    if scope.start and groups[target]:
+        lines.insert(0, f'{span} 到期且未繳的作業有 {len(groups[target])} 筆。')
+    if scope.start and not groups[target]:
+        lines.insert(0, f'目前查不到確定在 {span} 到期的未繳作業。')
     for heading, entries in groups.items():
         if entries:
             lines.append('**' + heading + '**\n' + '\n'.join('- ' + label for _, label in sorted(entries)))
@@ -74,98 +86,103 @@ def pending_list(courses, assignments, reference_time, today):
 
 
 async def direct_course_lookup(question, rows, reader, reference_time, *, history=()):
-    text = question.strip().rstrip('？?。！!').strip()
-    # Trim only a greeting at the beginning. Keep every subsequent clause.
-    for greeting in sorted(GREETINGS, key=len, reverse=True):
-        if text.casefold().startswith(greeting):
-            rest = text[len(greeting):]
-            if rest and (not greeting.isascii() or not rest[0].isascii() or not rest[0].isalpha()):
-                text = rest.lstrip(' ，,。！!、～~')
-            break
-    text = re.sub(r'\s+', '', text)
-    text = re.sub(r'[呢啊呀啦]$', '', text)
-    text = re.sub(r'^(?:請問|請?幫我(?:查詢|列出|查一下)|請?告訴我|請?查詢|請)?', '', text)
-    text = text.replace('甚麼', '什麼').replace('星期', '週')
-    # A short, unscoped follow-up can refer to an earlier course or date.
-    if history and OVERVIEW.fullmatch(text):
+    now = datetime.fromisoformat(reference_time)
+    scope = extract(question, now.date())
+    if not scope:
         return None
-    result = await exact_lookup(text, rows, reader, reference_time)
-    if result is not None or re.search(r'教室|上課|老師|教師|地點', text):
-        return result
-
-    # Keep unambiguous calculations usable even without the optional encoder.
-    intent = None
-    if re.fullmatch(r'我?(?:今天|明天)有多少可用時間', text):
-        intent = 'availability'
-    elif re.fullmatch(r'(?:今天|明天)幫我排讀書計畫', text):
-        intent = 'plan'
-    elif re.fullmatch(r'(?:今天|明天|本週|這週)工作量排得完嗎', text):
-        intent = 'workload'
-    route = {'intent': intent} if intent else classify(text)
+    text = scope.text
+    if not scope.start:
+        detail = await course_detail(text, rows, reader)
+        if detail is not None or re.search(r'教室|上課|老師|教師|地點|誰教', text):
+            return detail
+    if any(re.sub(r'\s+', '', r['name']) in text for r in rows if r.get('name')):
+        return None
+    route = resolve_intent(scope, history)
     if not route:
         return None
     intent = route['intent']
-    if intent in ('pending', 'courses'):
-        canonical = '我還有哪些作業沒交' if intent == 'pending' else '我有哪些課程'
-        result = await exact_lookup(canonical, rows, reader, reference_time)
-        if result and intent == 'courses':
-            result['answer'] = f'共 {len(rows)} 門課。\n\n' + result['answer']
+    if scope.budget and intent != 'plan':
+        return None
+    if scope.week and intent in {'plan', 'overview'}:
+        return None
+    if intent == 'courses':
+        result = {'answer': f'共 {len(rows)} 門課。\n\n目前課程：\n' + '\n'.join('- '+r['name'] for r in rows),
+                  'dataset': 'courses', 'records': rows}
+    elif intent in {'pending', 'overview', 'due'}:
+        work = await reader.call('course_work', {'course_id': None})
+        result = pending_list(rows, work['records'], reference_time, scope, due_only=intent == 'due')
+        if result and intent == 'overview':
+            day = scope.start or now.date()
+            plan = await calculate('plan', day, day, reader, now)
+            title = '今日個人安排' if day == now.date() else f'{day} 個人安排'
+            prefix = '' if scope.start else '未指定日期，先列今天的個人安排及所有未繳作業。\n\n'
+            result['answer'] = (prefix + f'**{title}**（只試排已登錄待辦）\n\n' + plan['answer']
+                                + '\n\n**課程繳交紀錄**\n\n' + result['answer'])
     else:
-        result = await calculate(intent, text, reader, reference_time)
+        result = await calculate(intent, scope.start, scope.end, reader, now, scope.budget)
     if result:
-        result['routing'] = route
+        result['routing'] = {**route, 'start': str(scope.start) if scope.start else None,
+                             'end': str(scope.end) if scope.end else None, 'budget': scope.budget}
     return result
 
 
-async def calculate(intent, text, reader, reference_time):
-    period = workload_period(text.replace('禮拜', '週'), reference_time)
-    if not period or not period['date']:
+def resolve_intent(scope, history):
+    text = scope.text
+    if OVERVIEW.fullmatch(text):
+        if history and not scope.start:
+            return None
+        return {'intent': 'overview'}
+    if scope.start and re.fullmatch(r'我?(?:有)?(?:哪些|什麼)(?:作業|功課)(?:到期|截止)|我?要交的(?:作業|功課)有哪些|我?要交(?:什麼|哪些)(?:作業|功課)', text):
+        return {'intent': 'due'}
+    if PENDING.fullmatch(text) or re.fullmatch(r'我?(?:需要|應該|要|該)(?:完成|做|處理)的(?:作業|功課)(?:有哪些)?', text):
+        if not scope.start:
+            return {'intent': 'pending'}
+        if re.search(r'完成|要做|需要做|該做|處理', text):
+            return {'intent': 'overview'}
         return None
-    day = period['date']
+    if not scope.start and re.fullmatch(r'我(?:目前|現在)?還?有(?:哪些|什麼)課程?|我的課程(?:清單|有哪些)', text):
+        return {'intent': 'courses'}
+    if scope.start:
+        if re.fullmatch(r'我?有多少可用時間', text):
+            return {'intent': 'availability'}
+        if re.fullmatch(r'(?:幫我)?(?:安排|排|規劃)(?:一下)?(?:的)?讀書計[畫劃]', text):
+            return {'intent': 'plan'}
+        if re.fullmatch(r'工作量排得完嗎', text):
+            return {'intent': 'workload'}
+    # Normalize only the embedding input. Actual tool dates come exclusively from scope.
+    anchor = ('這週' if scope.week else '今天') if scope.start else ''
+    return classify(anchor + text)
+
+
+async def calculate(intent, start, end, reader, now, budget=None):
     tool = {'plan': 'task_plan', 'workload': 'workload_overview', 'availability': 'availability'}[intent]
-    data = await reader.call(tool, {'course_id': None, 'date': day})
+    args = {'course_id': None, 'date': end.isoformat()}
+    if intent == 'availability' and start != end:
+        args['date'] = None
+    if budget:
+        args['time_budget_minutes'] = budget
+    data = await reader.call(tool, args)
+    day = str(start) if start == end else f'{start} 至 {end}'
     if intent == 'plan':
         if data['date'] != day:
             raise ModelError('排程日期與本次查詢不符。')
         answer = render_plan(data)
     elif intent == 'workload':
-        answer = render_workload(data)
+        answer = f'從目前起算到 {end} 當天結束。\n\n' + render_workload(data)
     else:
-        now = datetime.fromisoformat(reference_time)
-        start = datetime.fromisoformat(day).replace(tzinfo=now.tzinfo)
-        slots = registered_intervals(data['records'], max(start, now), start + timedelta(days=1))
-        minutes = sum(int((end - begin).total_seconds() // 60) for begin, end in slots)
+        begin = datetime.combine(start, datetime.min.time(), now.tzinfo)
+        stop = datetime.combine(end + timedelta(days=1), datetime.min.time(), now.tzinfo)
+        slots = registered_intervals(data['records'], max(begin, now), stop)
+        minutes = sum(int((right-left).total_seconds() // 60) for left, right in slots)
         answer = f'{day} 已登錄且尚未過去的可用時間共 {minutes} 分鐘。'
-        for begin, end in slots:
-            until = '24:00' if end.date() != start.date() else end.strftime('%H:%M')
-            answer += f'\n- {begin:%H:%M}–{until}'
+        for left, right in slots:
+            fmt = '%m/%d %H:%M' if start != end else '%H:%M'
+            until = '24:00' if start == end and right.date() != start else right.strftime(fmt)
+            answer += f'\n- {left.strftime(fmt)}–{until}'
     return {'answer': answer, 'dataset': tool, 'records': [{'name': day, 'date': day}]}
 
 
-async def exact_lookup(text, rows, reader, reference_time):
-    overview = OVERVIEW.fullmatch(text)
-    if overview:
-        text = '我今天要完成什麼作業'
-    due_today = re.fullmatch(r'(?:我)?今天有(?:哪些|什麼)(?:作業|功課)(?:到期|截止)', text)
-    today_work = re.fullmatch(r'(?:我今天|今天我?)(?:應該|該|需要|要)(?:完成|做)什麼', text)
-    daily_list = re.fullmatch(r'(?:我今天|今天我?)(?:需要|應該|要|該)(?:完成|做|處理)的(?:作業|功課)(?:有哪些)?', text)
-    if PENDING.fullmatch(text) or due_today or today_work or daily_list:
-        work = await reader.call('course_work', {'course_id': None})
-        result = pending_list(rows, work['records'], reference_time, '今天' in text)
-        if result and '今天' in text and re.search(r'完成|要做|需要做|該做|處理', text):
-            day = datetime.fromisoformat(reference_time).date().isoformat()
-            plan = await reader.call('task_plan', {'course_id': None, 'date': day})
-            if plan['date'] != day:
-                raise ModelError('排程日期與本次查詢不符。')
-            heading = '**今日個人安排**（依已登錄待辦、進度及可用時間試算，未登錄的作業不會自動排入。）'
-            if overview:
-                heading = '未指定日期，先列今天的個人安排及所有未繳作業。\n\n' + heading
-            summary = render_plan(plan) if plan['scheduled'] or plan['unscheduled'] else '沒有可排入的已登錄待辦。'
-            result['answer'] = heading + '\n\n' + summary + '\n\n**課程繳交紀錄**\n\n' + result['answer']
-        return result
-    if re.fullmatch(r'我(?:目前|現在)?還?有(?:哪些|什麼)課程?|我的課程(?:清單|有哪些)', text):
-        return {'answer':'目前課程：\n'+'\n'.join('- '+r['name'] for r in rows),
-                'dataset':'courses','records':rows}
+async def course_detail(text, rows, reader):
     matches=[]
     for row in rows:
         name=re.escape(re.sub(r'\s+','',row['name']))
