@@ -290,7 +290,8 @@ Run the automated tests:
 
 ```text
 app.py              Streamlit interface
-tronclass/          MCP server, MCP client, agents and checks
+tronclass/          Source code: MCP server, MCP client, agents and checks
+src/                Map of the source files
 prompts/            Base prompt for the System 1 version
 sample_data/        Simulated course database and its source files
 evaluation/         Question sets and scoring tools
