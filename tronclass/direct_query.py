@@ -3,7 +3,7 @@ import re
 from dataclasses import replace
 from datetime import datetime, timedelta
 from tronclass.planning import registered_intervals
-from tronclass.read_request import extract
+from tronclass.read_request import extract, OVERVIEW, PENDING, UNPARSED
 from tronclass.workload_view import render_workload
 from tronclass.semantic import classify
 from tronclass import timetable
@@ -12,7 +12,7 @@ from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v9'
+VERSION = 'direct-course-lookup:v10'
 
 LIST_TOOLS = {'作業': 'assignments', '公告': 'announcements', '測驗': 'quizzes', '教材': 'learning_materials'}
 
@@ -55,15 +55,6 @@ def verified_followup(request, courses, focus, calls):
     if spec and calls[0]['tool'] == spec[2] and calls[0]['course_id'] == course['course_id']:
         return spec
     return None
-
-OVERVIEW = re.compile(r'我?(?:現在|目前)?還?(?:應該|該|需要|要)(?:完成|做|處理)(?:什麼|哪些事|哪些事情)')
-
-PENDING = re.compile(
-    r'我?還?(?:'
-    r'(?:要|需要|應該|該)(?:完成|做|交|繳交)(?:什麼|哪些)作業|'
-    r'(?:有)?(?:什麼|哪些)作業(?:還|尚)?(?:沒交|沒繳|未繳交?|未完成|沒完成|(?:要|需要)(?:完成|做|交)的?)|'
-    r'(?:有)?(?:什麼|哪些)(?:未繳交?|沒交|未完成)的?作業|未繳作業(?:清單)?)')
-
 
 def pending_list(courses, assignments, reference_time, scope, *, due_only=False):
     facts = build_homework_facts([{'tool': 'course_work', 'records': assignments}], reference_time)
@@ -209,9 +200,10 @@ def scoped_deadlines(courses, assignments, reference_time, scope, category):
     return {'answer':'\n\n'.join(lines), 'dataset':'assignments', 'records':records, 'homework_facts':facts}
 
 
-async def direct_course_lookup(question, rows, reader, reference_time, *, history=(), focus=None):
+async def direct_course_lookup(question, rows, reader, reference_time, *, history=(), focus=None, scope=UNPARSED):
     now = datetime.fromisoformat(reference_time)
-    scope = extract(question, now.date())
+    if scope is UNPARSED:
+        scope = extract(question, now.date())
     if not scope:
         return None
     text = scope.text
@@ -319,18 +311,9 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
 def resolve_intent(scope, history):
     text = scope.text
     if scope.start and (scope.week or scope.period or '報告' in text):
-        if OVERVIEW.fullmatch(text) or re.fullmatch(r'我?還?有(?:什麼|哪些)(?:事|事情)?(?:要|需要)(?:做|完成|處理)', text):
-            return {'intent':'scoped_due', 'category':'', 'include_tasks':True}
-        # Keep the requested category separate from the action and calendar.
-        kinds = re.findall(r'心得報告|報告|作業|功課', text)
-        if len(kinds) == 1:
-            normalized = text.replace(kinds[0], '作業')
-            if PENDING.fullmatch(normalized) or re.fullmatch(
-                r'我?還?(?:有?(?:哪些|什麼)作業(?:要繳|到期|截止)?|'
-                r'(?:需要|應該|要|該)(?:完成|做|處理|交|繳交|繳)的作業(?:有哪些)?|'
-                r'(?:要|需要)(?:處理|繳)(?:哪些|什麼)作業)', normalized):
-                return {'intent':'scoped_due','category':kinds[0] if '報告' in kinds[0] else '',
-                        'include_tasks':bool(re.search(r'完成|做|處理', normalized))}
+        if scope.lookup:
+            return scope.lookup.semantic or {'intent':'scoped_due', 'category':scope.lookup.category,
+                    'include_tasks':scope.lookup.include_tasks}
         if '報告' in text or scope.period:
             return None
     if OVERVIEW.fullmatch(text):

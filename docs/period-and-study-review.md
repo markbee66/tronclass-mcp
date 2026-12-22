@@ -30,3 +30,13 @@
 ## Regression practice
 
 When adding an expression, change one factor at a time across the same questions. Vary the period, reference date, task state, evidence quality and model configuration. Include a negative case for dropped conditions, a conflicting record and an incorrect answer approved by a simulated reviewer. Assert the tool calls and retained checks as well as visible text. See `tests/test_period_and_study.py`, `tests/test_local_calendar.py` and `tests/test_evidence_compaction.py`.
+
+## Shared read decision and stage effort
+
+The same weekly request could previously fall through twice. Unrecognized wording prevented the direct route from running, then the write gate interpreted a description of work to complete as an instruction to record progress. Both 168a0cc and e3328e5 exhibited this behavior.
+
+The assistant now parses the scenario date and request once. A complete `WorkLookup` keeps the category and whether personal tasks belong in the result. The direct route, write-context gate and action validator share this decision. The local encoder can distinguish completion from submission within a bounded question. Unknown words, mixed operations, unsupported constraints or weak matches cannot grant write permission. When a direct answer cannot be established, ordinary planning and explicit write checks still apply.
+
+In a local replay, a weekly report request took 2.327 s and used three read-only tools with no generation. The earlier 40.936 s turn made four model requests. These observations measure individual backend runs.
+
+For an automatically selected low-effort response with a program-computed study suggestion, only the initial drafting request uses non-thinking mode. The planner, independent reviews and revision retain their previous effort. A mocked Cloudflare Workers AI replay verified low, low, off and low. It does not measure live latency. See `tests/test_read_contract.py` for coverage.

@@ -1,4 +1,4 @@
-"""Extract calendar scope and an optional time budget independently of intent."""
+"""Parse calendar, request framing and bounded work lookups for both routing and write guards."""
 from dataclasses import dataclass
 from calendar import monthrange
 from datetime import date, timedelta
@@ -7,6 +7,47 @@ import unicodedata
 
 from tronclass.system1 import GREETINGS
 from tronclass.write_request import number_value
+
+UNPARSED = object()
+
+# Separate request framing from the requested operation. Never remove arbitrary
+# leading words: they may carry a course, negation or write instruction.
+FRAME = re.compile(
+    r'^(?:(?:麻煩你?|請問|請你?|能不能|可不可以|可以)[,、]?)*'
+    r'(?:(?:你?(?:幫|替|給)我|我想|我要)?'
+    r'(?:查詢|搜尋|搜索|列出|列一列|顯示|告訴我|知道|找找|查查|看看|[找查]出?|看一下)'
+    r'(?:一下|一遍)?[,、]?)?')
+OVERVIEW = re.compile(r'我?(?:現在|目前)?還?(?:應該|該|需要|要)(?:完成|做|處理)(?:什麼|哪些事|哪些事情)')
+PENDING = re.compile(
+    r'我?還?(?:'
+    r'(?:要|需要|應該|該)(?:完成|做|交|繳交)(?:什麼|哪些|哪幾份)作業|'
+    r'(?:有)?(?:什麼|哪些|哪幾份)作業(?:還|尚)?(?:沒交|沒繳|未繳交?|未完成|沒完成|(?:要|需要)(?:完成|做|交)的?)|'
+    r'(?:有)?(?:什麼|哪些)(?:未繳交?|沒交|未完成)的?作業|未繳作業(?:清單)?)')
+
+
+@dataclass(frozen=True)
+class WorkLookup:
+    category: str
+    include_tasks: bool
+    semantic: dict | None = None
+
+
+def work_lookup(text):
+    """Recognize the entire read, independently of date and provider."""
+    if OVERVIEW.fullmatch(text) or re.fullmatch(r'我?還?有(?:什麼|哪些)(?:事|事情)?(?:要|需要)(?:做|完成|處理)',text):
+        return WorkLookup('',True)
+    kinds = re.findall(r'心得報告|報告|作業|功課', text)
+    if len(kinds)!=1:
+        return None
+    normalized = re.sub(r'^(我?)(?:現在|目前)',r'\1',text.replace(kinds[0], '作業'))
+    normalized = re.sub(r'(哪些|什麼|哪幾份)作業(?:應該|還要|該)(完成|做|處理)$',r'\1作業需要\2',normalized)
+    if PENDING.fullmatch(normalized) or re.fullmatch(
+        r'我?還?(?:有?(?:哪些|什麼)作業(?:要繳|到期|截止)?|'
+        r'(?:需要|應該|要|該)(?:完成|做|處理|交|繳交|繳)的作業(?:有哪些)?|'
+        r'(?:要|需要)(?:處理|繳)(?:哪些|什麼)作業)', normalized):
+        return WorkLookup(kinds[0] if '報告' in kinds[0] else '',
+                          bool(re.search(r'完成|做|處理',normalized)))
+    return None
 
 OFFSETS = {'今天': 0, '今日': 0, '明天': 1, '明日': 1, '後天': 2, '大後天': 3}
 WEEK = r'(?:下個?|本|這個?)?週[一二三四五六日天]?'
@@ -67,6 +108,7 @@ class ReadRequest:
     week: bool = False
     cutoff: str = ''
     period: str = ''
+    lookup: WorkLookup | None = None
 
 
 def extract(question, today):
@@ -165,10 +207,18 @@ def extract(question, today):
     if re.search(r'\d|[/年月號]|[!?。]', text):
         return None
     text = text.strip(',.、')
-    text = re.sub(r'^(?:麻煩你?|請問|請?你?幫我(?:查詢|列出|查一下|看一下|看看)|請?告訴我|請?查詢|請)[,、]?', '', text)
+    frame = FRAME.match(text)
+    text = text[frame.end():]
+    if frame[0]:
+        text = text.removesuffix('嗎')
     text = re.sub(r'[呢啊呀啦~]+$', '', text)
     if not text or re.search(r'[,、]', text):
         return None
     if week or period:
         text = re.sub(r'^(我?)在?都?(?=需要|應該|要|該|還|有|哪些|什麼)', r'\1', text)
-    return ReadRequest(text, start, end, budget, week, cutoff, period[0] if period else '')
+    lookup = work_lookup(text)
+    if not lookup and start and not budget and (week or period or '報告' in text):
+        from tronclass.semantic import classify_scoped_work
+        if match := classify_scoped_work(text):
+            lookup = WorkLookup(match['category'], match['include_tasks'], match)
+    return ReadRequest(text, start, end, budget, week, cutoff, period[0] if period else '',lookup)

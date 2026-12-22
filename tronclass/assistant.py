@@ -299,11 +299,13 @@ class CourseAssistant(System1Assistant):
         turn_reads = {}
         context_tools = RoleGateway(gateway, 'context', trace, turn_reads=turn_reads)
         course_data = await context_tools.call("courses", {"course_id": None})
+        from tronclass.read_request import extract
+        scope = extract(request.question, datetime.fromisoformat(request.reference_time).date())
         if self.settings.direct_course_queries:
             from tronclass.direct_query import direct_course_lookup, VERSION, DirectReader
             reader = DirectReader(RoleGateway(gateway, 'retriever', trace))
             direct = await direct_course_lookup(request.question, course_data['records'], reader, request.reference_time,
-                                                history=request.history, focus=request.focus)
+                                                history=request.history, focus=request.focus, scope=scope)
             if direct is not None:
                 evidence = [{**course_data, 'tool': 'courses'}, *reader.results]
                 elapsed = time.perf_counter()-started
@@ -352,7 +354,7 @@ class CourseAssistant(System1Assistant):
         edit_instructions = ''
         # Task names are masked in the command gate: "完成資料結構練習" names a task, it is not a command.
         task_names = [entity['title'] for entity in entities if entity['type'] == 'task']
-        if mutation_requested(request.question, names=task_names):
+        if mutation_requested(request.question, names=task_names, scope=scope):
             if 'update_task_progress' not in gateway.tools:
                 raise ModelError('本機工具服務尚未載入新版進度工具，請重啟應用程式後重送；本輪未保存任何變更。')
             editable_state = await context_tools.call('planning_state', {})
@@ -384,14 +386,18 @@ class CourseAssistant(System1Assistant):
 
         stages, model_time = [], [0.0]
 
-        async def ask(client, request_messages, stage, shown, **options):
+        async def ask(client, request_messages, stage, shown, *, grounded_draft=False, **options):
             """One model request: timed, recorded as a stage, shown as the running step."""
             effort = self.settings.thinking
             if self.automatic_baseline and stage not in {'answering', 'answer_revision'}:
                 effort = self.automatic_baseline
-                if effort != self.settings.thinking:
-                    client = copy(client)
-                    client.settings = replace(getattr(client, 'settings', self.settings), thinking=effort)
+            # Only simplify drafting when the program has computed the recommendation.
+            # Keep planning, both reviewers, corrections and manual overrides intact.
+            if grounded_draft and stage == 'answering' and self.automatic_baseline and effort == 'low':
+                effort = 'off'
+            if effort != self.settings.thinking:
+                client = copy(client)
+                client.settings = replace(getattr(client, 'settings', self.settings), thinking=effort)
             metrics = dict(stage=stage, thinking=effort,
                            input_characters=sum(len(msg['content']) for msg in request_messages),
                            prompt_tokens=None, completion_tokens=None)
@@ -476,7 +482,8 @@ class CourseAssistant(System1Assistant):
             proposed = [item for item in plan.get('actions') or [] if isinstance(item, dict)] if isinstance(
                 plan.get('actions'), list) else []
             try:
-                actions = parse_actions(text, request.question, gateway.tools)
+                actions = parse_actions(text, request.question, gateway.tools,
+                                        writes_enabled=editable_state is not None, scope=scope)
                 if plan.get('recall_plan_ref') is not None and actions:
                     raise ModelError('回顧先前排程時不接受同時修改資料，本輪未保存任何變更。請把更新另外送出。')
             except ModelError as exc:
@@ -573,8 +580,6 @@ class CourseAssistant(System1Assistant):
             if revised is not None:
                 revised_findings, revised_recall = check_plan(revised, 'recheck')
                 if original['calls'] and not original['actions'] and not findings:
-                    from tronclass.read_request import extract
-                    scope = extract(request.question, datetime.fromisoformat(request.reference_time).date())
                     if (scope and scope.cutoff and re.search(r'完成|要做|處理|到期|截止|要交', scope.text)
                             and not re.search(r'排程|計畫|計劃|回顧', scope.text)
                             and (not revised['calls'] or revised['recall_ref'] is not None or revised['actions'])):
@@ -753,7 +758,8 @@ class CourseAssistant(System1Assistant):
                                    f"\n{data_block('course_data', context)}")
             answer_messages = [{"role": "system", "content": answer_instructions}, *conversation]
             try:
-                completion, seconds = await ask(self.client, answer_messages, 'answering', 'answering')
+                completion, seconds = await ask(self.client, answer_messages, 'answering', 'answering',
+                                                grounded_draft=bool(suggestion))
             except ModelError as exc:
                 if updates:
                     raise ModelError('個人資料已保存，但模型回答失敗。可在待辦與時段檢查保存結果；重送同一題不會重複新增。'+str(exc)) from None
