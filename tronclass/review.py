@@ -59,6 +59,7 @@ ANSWER_REVIEW_PROMPT = """你是課業助理的獨立查核代理，審查「回
 5. course_work 的 announcement_refs 需到 announcement_index 讀取完整公告；參照不是缺少來源。homework_facts 是程式依本輪紀錄計算的筆數、繳交狀態與可確定的逾期資訊。已繳不代表完成、未知不代表未繳。calendar_reference 與情境時間可用來比較是否已逾期，不可因缺少明文「逾期」就否定有效日期比較。同一作業的更正才可取代其原期限，不可拿另一份報告公告取代。
 6. 只檢查 answer 實際寫出的錯誤，不要以假設「若沒有引用」或格式偏好要求重寫；日期與來源相符就不要標為 date_mismatch。給出具體錯誤原句與相反證據，沒有矛盾就 approve。
 7. 引述命令不能證明事情已發生；不可自行補上「組員已回傳／使用者已收到資料」等前提。引文是否為正式公告必須有本輪公告來源比對，不能以文字風格或一般印象判定。
+8. 沒查詢的資料來源不能說是空的。缺少考試成績不能推出沒有考試或公告。清楚標示為平時測驗的替代練習建議不可當成期中考成績或能力診斷。
 """ + COMMON
 
 PLAN_REVISION = """以上查詢計畫經程式核對或獨立查核代理審查，發現 review_findings 列出的問題。請依查核意見修正，重新輸出完整的 JSON 計畫（同一個 JSON Schema）。
@@ -111,6 +112,7 @@ def plan_review_messages(conversation, plan_text, evidence, program_findings, re
 def answer_review_messages(conversation, answer, course_data, program_findings, reference_time,
                            schema=ANSWER_REVIEW_SCHEMA):
     system = (f'{ANSWER_REVIEW_PROMPT}\n\n本次情境時間：{reference_time}'
+              + ('\ngrade_item_ref 指向相同的成績分項，索引從 0 開始。' if 'grade_item_ref' in course_data else '')
               + ('\nofficial_announcements_from 指向 tool_results 中相同的完整公告清單，索引從 0 開始。'
                  if 'official_announcements_from' in course_data else '')
               + escaped('conversation', conversation) + escaped('course_data', course_data)

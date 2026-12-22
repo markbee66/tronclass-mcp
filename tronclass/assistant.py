@@ -32,6 +32,7 @@ from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded
                                       verify_actions, verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
 from tronclass.homework_facts import build_homework_facts
 from tronclass.evidence_compaction import compact_course_evidence
+from tronclass.study_evidence import study_note
 from tronclass import review
 from tronclass.review_policy import POLICY_VERSION, answer_review_policy, plan_review_policy
 from tronclass.review import (ANSWER_CODES, ANSWER_REVIEW_SCHEMA, ANSWER_REVISION, PLAN_CODES, PLAN_REVIEW_SCHEMA,
@@ -72,7 +73,7 @@ PLAN_PROMPT = """你是課業助理的查詢規劃器。閱讀目前問題和前
 追問中的「那」「這個」需從完整對話判斷指涉對象。只有在對話確實不足以確認範圍時才向使用者詢問。跨課程、未指定課程的彙整可使用 null。
 涉及日期、繳交方式或政策時，查原始紀錄及可能更新該紀錄的官方公告。遲交規則也可能在 course_outline。涉及成績計算時查分項成績、配分、總成績及相關規定。教材內容可查講義與附件段落。
 成績總覽或計算優先使用 grade_overview 核對實得分數及已公布比例。查學習目標使用 learning_goals；核對課程作業與個人待辦對應使用 course_work。查詢未繳、待完成作業時優先使用 course_work 取得繳交狀態與官方公告；只查 assignments 不能推論哪些未繳。
-詢問知識、技能掌握程度、弱項或自評歷程時查learning_profile，可以用course_id限定課程。排程工具會讀已保存的自評與待辦關聯，不需額外模型請求；未登錄不等於不會，不可自行診斷程度。
+詢問知識、技能掌握程度、弱項或自評歷程時查learning_profile，可以用course_id限定課程。依考試或分數建議複習順序時查 student_grade_items，除非要算加權分數，無須再查 grade_overview。排程工具會讀已保存的自評與待辦關聯，不需額外模型請求；未登錄不等於不會，不可自行診斷程度。
 只輸出 JSON 物件，格式為 {"calls":[{"tool":"assignments","course_id":"課程編號"}],"reply":""}。可以在 calls 中放多筆工具呼叫。
 有工具呼叫時 reply 為空字串。不需課程資料的一般知識、說明或寒暄，可用空 calls 及 reply 直接回答。缺少必要資訊時也用此格式詢問。課程事實必須透過工具查詢。
 詢問今天該先做什麼、任務優先順序或時間安排時，使用 task_plan。將使用者明確提供的小時換成 time_budget_minutes，例如兩小時為 120 分鐘，date 依情境時間解讀今天、明天。未指定預算時填 null，使用已登錄的可用時段。
@@ -704,7 +705,7 @@ class CourseAssistant(System1Assistant):
             progress.done(failed=[call['tool'] for call in evidence['calls'] if call['status'] == 'failed'])
 
         reused = [step['tool'] for step in trace.steps if step['action'] == 'reuse']
-        homework = build_homework_facts(tool_results,request.reference_time)
+        homework = build_homework_facts(tool_results,request.reference_time,courses=course_data['records'])
         reference_day = datetime.fromisoformat(request.reference_time).date()
         context = serialize_snapshot({"homework_facts":homework,"calendar_reference": {
                                           "today": reference_day.isoformat(),
@@ -740,8 +741,14 @@ class CourseAssistant(System1Assistant):
             answer = insufficient_answer([], entities, evidence)
         elif calls:
             # ---- Answering: answer -> program check -> reviewer agent -> one revision -> program check -> adopt.
+            suggestion = '' if updates or unmatched else study_note(request.question, tool_results, courses)
             answer_instructions = (f"{prompt.strip()}\n\n{answer_prompt_for(calls, updates)}\n\n本次情境時間：{request.reference_time}"
-                                   f"\n依 calendar_reference 核對今天／昨天／明天；早於情境時間的期限應標為已逾期，不能當作今天截止。公告提及但作業清單無對應項目的要求可另列為待確認提醒，不得宣稱已有作業繳交狀態。"
+                                   + ("\ngrade_item_ref 指向本輪相同的分項紀錄，從 0 開始索引。" if 'grade_item_ref' in context else '')
+                                   + ("\n程式會在回答末尾附上 study_note。先簡短回答指定評量是否有足夠的已公布成績。"
+                                      "只就查得的成績與自評說明限制，別列資料來源清單，勿推論考試安排、日期或公告是否存在。"
+                                      "針對建議主題給一個可操作的練習，別重述附註。"
+                                      + data_block('study_note',suggestion.render()) if suggestion else '')
+                                   + f"\n依 calendar_reference 核對今天／昨天／明天；早於情境時間的期限應標為已逾期，不能當作今天截止。公告提及但作業清單無對應項目的要求可另列為待確認提醒，不得宣稱已有作業繳交狀態。"
                                    f"\n\n本輪已驗證的對話焦點（限定回答對象，不擴大範圍）：{serialize_snapshot(focus)}"
                                    f"\n{data_block('course_data', context)}")
             answer_messages = [{"role": "system", "content": answer_instructions}, *conversation]
@@ -752,6 +759,8 @@ class CourseAssistant(System1Assistant):
                     raise ModelError('個人資料已保存，但模型回答失敗。可在待辦與時段檢查保存結果；重送同一題不會重複新增。'+str(exc)) from None
                 raise
             last_completion, answer = completion, completion.text
+            if suggestion and completion.metadata.get('finish_reason') != 'length':
+                answer = suggestion.supplement(answer)
             trace.record('answerer', 'answer', seconds=seconds,
                          summary={'context_sha256': sha256(context), 'characters': len(answer)})
             facts = evidence_facts(tool_results, courses, entities)

@@ -12,7 +12,7 @@ from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v8'
+VERSION = 'direct-course-lookup:v9'
 
 LIST_TOOLS = {'作業': 'assignments', '公告': 'announcements', '測驗': 'quizzes', '教材': 'learning_materials'}
 
@@ -168,7 +168,7 @@ def task_deadlines(records, end, now, names=None, *, start=None):
 def scoped_deadlines(courses, assignments, reference_time, scope, category):
     """Filter verified deadlines before rendering or attaching sources."""
     now = datetime.fromisoformat(reference_time)
-    facts = build_homework_facts([{'tool':'course_work','records':assignments}], reference_time)
+    facts = build_homework_facts([{'tool':'course_work','records':assignments}], reference_time, courses=courses)
     names = {r['course_id']: r['name'] for r in courses}
     raw = {(r['course_id'], r['assignment_id']): r for r in assignments}
     if len(raw) != len(assignments) or any(cid not in names for cid, _ in raw):
@@ -215,7 +215,7 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
     if not scope:
         return None
     text = scope.text
-    if rows and timetable.matches(scope):
+    if not scope.period and rows and timetable.matches(scope):
         return await timetable.timetable(scope, rows, reader)
     if not scope.start:
         if re.fullmatch(r'(?:我的?|個人)?(?:待辦(?:事項)?(?:清單|有哪些)|還?有哪些待辦(?:事項)?)', text):
@@ -255,7 +255,7 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
     if scope.cutoff and (scope.budget or not (combined or re.search(r'作業|功課|報告', text))):
         return None
     route = resolve_intent(scope, history)
-    if not route:
+    if not route or (scope.period and route['intent'] != 'scoped_due'):
         return None
     intent = route['intent']
     if intent == 'scoped_due':
@@ -273,6 +273,8 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
             result['answer'] += '\n\n**個人待辦（與課程繳交分開）**\n\n' + summary
             result['extra_sources'] = [{'tool':'personal_tasks','section':'personal_tasks',
                 'course_id':t.get('course_id'),'id':t['task_id'],'title':t['title']} for t in included]
+        if scope.period:
+            result['answer'] = f'「{scope.period}」按首尾都計入，共 {(scope.end-scope.start).days+1} 天。\n\n' + result['answer']
         result['routing'] = {**route, 'start':str(scope.start), 'end':str(scope.end), 'budget':None}
         return result
     if scope.cutoff:
@@ -316,7 +318,9 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
 
 def resolve_intent(scope, history):
     text = scope.text
-    if scope.start and (scope.week or '報告' in text):
+    if scope.start and (scope.week or scope.period or '報告' in text):
+        if OVERVIEW.fullmatch(text) or re.fullmatch(r'我?還?有(?:什麼|哪些)(?:事|事情)?(?:要|需要)(?:做|完成|處理)', text):
+            return {'intent':'scoped_due', 'category':'', 'include_tasks':True}
         # Keep the requested category separate from the action and calendar.
         kinds = re.findall(r'心得報告|報告|作業|功課', text)
         if len(kinds) == 1:
@@ -327,7 +331,7 @@ def resolve_intent(scope, history):
                 r'(?:要|需要)(?:處理|繳)(?:哪些|什麼)作業)', normalized):
                 return {'intent':'scoped_due','category':kinds[0] if '報告' in kinds[0] else '',
                         'include_tasks':bool(re.search(r'完成|做|處理', normalized))}
-        if '報告' in text:
+        if '報告' in text or scope.period:
             return None
     if OVERVIEW.fullmatch(text):
         if history and not scope.start:

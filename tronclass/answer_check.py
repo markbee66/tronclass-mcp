@@ -170,7 +170,9 @@ def evidence_facts(tool_results, courses=(), entities=()):
                                                     title=entity['title'])
     notices = list(announcements.values())
     deadlines = {key: deadline_facts(row, notices) for key, row in assignments.items()}
-    return dict(deadlines={key: facts for key, facts in deadlines.items() if facts['sources']},
+    return dict(announcement_query=bool(announcements) or any(
+                    r.get('tool')=='announcements' or 'official_announcements' in r for r in tool_results),
+                deadlines={key: facts for key, facts in deadlines.items() if facts['sources']},
                 assignments=deadlines, grades=grade_facts(tool_results, courses),
                 numbers=numbers_in([result for result in tool_results]),
                 course_names={course['course_id']: course['name'] for course in courses})
@@ -269,6 +271,12 @@ def check_answer(answer, facts, unmatched=()):
         if number != paragraph:
             context_assignments, context_course, paragraph = [], None, number
         text = normalize(sentence)
+        if not facts.get('announcement_query') and '公告' in text:
+            plain = re.sub(r'[|*\s：:]', '', text)
+            if re.search(r'(?:查無|未查到|沒有|無相關|找不到)[^，。]{0,14}公告|'
+                         r'公告(?:欄|紀錄|記錄|資料)?(?:沒有|無相關|查無|未查到|找不到|無$)', plain):
+                findings.append(dict(code='unqueried_source',entity='announcements',
+                                     detail='本輪未查詢公告，不能宣稱沒有公告。請限於實際查得的資料。'))
         courses_here = [key for _, key in name_positions(sentence, course_aliases)]
         if courses_here:
             context_course = courses_here[-1]
@@ -350,6 +358,16 @@ def grade_findings(text, courses_here, facts):
               for value in (record['earned_points'], record['final_grade']) if value is not None]
     supported = facts['numbers'] | verified_results(blanked)
     findings, claimed = [], set()
+    # A genuine quiz score elsewhere in the snapshot cannot substantiate an exam claim.
+    for exam in re.finditer(r'(期[中末]考(?:試)?)(?:的)?(?:成績|分數|得分)?(?:為|是|考了|得了|拿到|[:：])?\s*', blanked):
+        score = SCORE.match(blanked, exam.end())
+        if not score:
+            continue
+        candidates = [item['score'] for record in (bound or grades.values()) for item in record['items']
+                      if exam[1][:3] in item['title'] and item.get('score') is not None]
+        if not close(number_value(score['n']), candidates):
+            findings.append(dict(code='grade_mismatch',entity=None,stated=score['n'],
+                                 detail=f'本輪沒有對應的{exam[1]}分數依據，不能以其他評量代替。'))
     for word in TOTAL_WORDS.finditer(blanked):
         score = SCORE.search(blanked, word.end(), word.end() + 16)
         if score is None:
