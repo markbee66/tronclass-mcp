@@ -41,8 +41,13 @@ def notice_deadlines(content, short_name):
     # the next clause (A06: paper submission). Keep continuation clauses until
     # another numbered assignment starts, instead of dropping the actual date.
     named, active = [], False
+    # A single notice can give each submission stage its own deadline.
+    stage = re.search(r'(初稿|草稿|定稿|終稿|最終版)$', short_name or '')
     for clause in re.split(r'[，。；;：\n]', content or ''):
-        if short_name and compact(short_name) in compact(clause):
+        stages = re.findall(r'初稿|草稿|定稿|終稿|最終版', clause) if stage else []
+        if stages:
+            active = stage[0] in stages
+        elif short_name and compact(short_name) in compact(clause):
             active = True
         elif MENTION.search(clause):
             active = False

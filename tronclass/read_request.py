@@ -109,7 +109,7 @@ def extract(question, today):
     if re.search(r'\d|[/年月號]|[!?。]', text):
         return None
     text = text.strip(',.、')
-    text = re.sub(r'^(?:麻煩你?|請問|請?幫我(?:查詢|列出|查一下|看一下)|請?告訴我|請?查詢|請)[,、]?', '', text)
+    text = re.sub(r'^(?:麻煩你?|請問|請?你?幫我(?:查詢|列出|查一下|看一下|看看)|請?告訴我|請?查詢|請)[,、]?', '', text)
     text = re.sub(r'[呢啊呀啦~]+$', '', text)
     if not text or re.search(r'[,、]', text):
         return None

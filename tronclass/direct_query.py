@@ -1,5 +1,6 @@
 """Deterministic answers from read-only MCP results."""
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 from tronclass.planning import registered_intervals
 from tronclass.read_request import extract
@@ -11,7 +12,7 @@ from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v7'
+VERSION = 'direct-course-lookup:v8'
 
 LIST_TOOLS = {'作業': 'assignments', '公告': 'announcements', '測驗': 'quizzes', '教材': 'learning_materials'}
 
@@ -131,7 +132,7 @@ def pending_list(courses, assignments, reference_time, scope, *, due_only=False)
     return {'answer': '\n\n'.join(lines), 'dataset': 'assignments', 'records': records, 'homework_facts': facts}
 
 
-def task_deadlines(records, end, now, names=None):
+def task_deadlines(records, end, now, names=None, *, start=None):
     scheduled, undated, included = [], [], []
     for row in records:
         if row['status'] == 'done':
@@ -139,6 +140,8 @@ def task_deadlines(records, end, now, names=None):
         title = (names or {}).get(row['task_id'], row['title'])
         label = title + {'waiting': '（等待中）', 'in_progress': '（進行中）'}.get(row['status'], '')
         if not row.get('deadline'):
+            if start:
+                continue
             undated.append(label)
             included.append(row)
             continue
@@ -147,15 +150,63 @@ def task_deadlines(records, end, now, names=None):
             due = due.astimezone(now.tzinfo) if due.tzinfo else due.replace(tzinfo=now.tzinfo)
         else:
             due = due.replace(tzinfo=None)
+        if start and due.date() < start:
+            continue
         if end is None or due.date() <= end:
             included.append(row)
             scheduled.append((due, label + ('（已逾期）' if due < now else '')))
     lines = [f'- {due:%Y-%m-%d %H:%M}｜{label}' for due, label in sorted(scheduled)]
+    if not lines and start:
+        return '這段期間沒有已登錄期限的未完成待辦。', []
     if not lines:
         lines.append('此期限前沒有已登錄截止時間的未完成待辦。' if end else '沒有已設定期限的未完成待辦。')
     if undated:
         lines.append('未設定期限，另列供確認：' + '、'.join(undated))
     return '\n'.join(lines), included
+
+
+def scoped_deadlines(courses, assignments, reference_time, scope, category):
+    """Filter verified deadlines before rendering or attaching sources."""
+    now = datetime.fromisoformat(reference_time)
+    facts = build_homework_facts([{'tool':'course_work','records':assignments}], reference_time)
+    names = {r['course_id']: r['name'] for r in courses}
+    raw = {(r['course_id'], r['assignment_id']): r for r in assignments}
+    if len(raw) != len(assignments) or any(cid not in names for cid, _ in raw):
+        raise ModelError('作業重複或課程範圍不一致，無法確認清單。')
+    records, entries = [], []
+    uncertain = 0
+    for item in facts['assignments'] if facts else []:
+        if item['submission_state'] == 'submitted' or (category and category not in item['title']):
+            continue
+        stamp = item['comparison_time']
+        if not stamp:
+            uncertain += 1
+            continue
+        due = datetime.fromisoformat(stamp)
+        if now.tzinfo and due.tzinfo:
+            due = due.astimezone(now.tzinfo)
+        if not scope.start <= due.date() <= scope.end:
+            continue
+        if item['submission_state'] != 'unsubmitted':
+            uncertain += 1
+            continue
+        cid = item['course_id']
+        row = raw[cid, item['assignment_id']]
+        records.append(item)
+        status = '已逾期、未繳' if item['deadline_status'] == 'overdue' else '未繳'
+        label = f"- {due:%Y-%m-%d %H:%M}｜{names[cid]}｜{item['title']}（{status}）"
+        notice = next((n for n in row['announcements'] if n['course_id'] == cid
+                       and n['announcement_id'] == item['deadline_source_id']), None)
+        if notice:
+            label += f"  \n  依據：{notice['title']}（{notice['announcement_id']}）"
+        entries.append(label)
+    span = f'{scope.start} 至 {scope.end}' if scope.start != scope.end else str(scope.start)
+    title = f'標題含「{category}」的課程作業' if category else '課程作業'
+    lines = [f'**{span}**｜{title}，確認在此期間到期且未繳的有 {len(records)} 筆。', *sorted(entries)]
+    if uncertain:
+        lines.append(f'另有 {uncertain} 筆期限或繳交狀態待確認，未計入。')
+    lines.append('未繳不一定代表未完成。')
+    return {'answer':'\n\n'.join(lines), 'dataset':'assignments', 'records':records, 'homework_facts':facts}
 
 
 async def direct_course_lookup(question, rows, reader, reference_time, *, history=(), focus=None):
@@ -201,12 +252,29 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
     if any(re.sub(r'\s+', '', r['name']) in text for r in rows if r.get('name')):
         return None
     combined = bool(scope.cutoff and OVERVIEW.fullmatch(text))
-    if scope.cutoff and (scope.budget or not (combined or re.search(r'作業|功課', text))):
+    if scope.cutoff and (scope.budget or not (combined or re.search(r'作業|功課|報告', text))):
         return None
     route = resolve_intent(scope, history)
     if not route:
         return None
     intent = route['intent']
+    if intent == 'scoped_due':
+        if scope.budget:
+            return None
+        if scope.week:
+            scope = replace(scope, start=scope.end - timedelta(days=6))
+        category = route['category']
+        work = await reader.call('course_work', {'course_id': None})
+        result = scoped_deadlines(rows, work['records'], reference_time, scope, category)
+        if route['include_tasks']:
+            tasks = (await reader.call('personal_tasks', {'course_id': None}))['records']
+            matches = [t for t in tasks if category in t['title']]
+            summary, included = task_deadlines(matches, scope.end, now, start=scope.start)
+            result['answer'] += '\n\n**個人待辦（與課程繳交分開）**\n\n' + summary
+            result['extra_sources'] = [{'tool':'personal_tasks','section':'personal_tasks',
+                'course_id':t.get('course_id'),'id':t['task_id'],'title':t['title']} for t in included]
+        result['routing'] = {**route, 'start':str(scope.start), 'end':str(scope.end), 'budget':None}
+        return result
     if scope.cutoff:
         if intent not in {'overview', 'due'}:
             return None
@@ -248,6 +316,19 @@ async def direct_course_lookup(question, rows, reader, reference_time, *, histor
 
 def resolve_intent(scope, history):
     text = scope.text
+    if scope.start and (scope.week or '報告' in text):
+        # Keep the requested category separate from the action and calendar.
+        kinds = re.findall(r'心得報告|報告|作業|功課', text)
+        if len(kinds) == 1:
+            normalized = text.replace(kinds[0], '作業')
+            if PENDING.fullmatch(normalized) or re.fullmatch(
+                r'我?還?(?:有?(?:哪些|什麼)作業(?:要繳|到期|截止)?|'
+                r'(?:需要|應該|要|該)(?:完成|做|處理|交|繳交|繳)的作業(?:有哪些)?|'
+                r'(?:要|需要)(?:處理|繳)(?:哪些|什麼)作業)', normalized):
+                return {'intent':'scoped_due','category':kinds[0] if '報告' in kinds[0] else '',
+                        'include_tasks':bool(re.search(r'完成|做|處理', normalized))}
+        if '報告' in text:
+            return None
     if OVERVIEW.fullmatch(text):
         if history and not scope.start:
             return None
