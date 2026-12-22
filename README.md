@@ -261,7 +261,7 @@ Workers Free 每天有 **10,000 Neurons**，於台灣時間 **08:00** 重置。�
 
 此入口直接使用 `/accounts/{account_id}/ai/run/{model}`，不附 AI Gateway 設定，不經 Claude Unified Billing，亦不會在錯誤或額度用盡時自動換成付費模型。模型清單僅包含本次查核可在 Free 方案使用的候選；供應商日後可能調整資格。問答維持 `stream=false` 與原有資料／工具流程；未勾選自訂輸出上限時省略輸出 token 上限，由模型決定。思考文字不顯示或匯出。
 
-Qwen3.8 的「思考模式」可手動選模型預設、low、medium、xhigh；預設不送努力值，沿用模型的 xhigh。降低努力值可能影響回答品質，也不保證整題更快。GLM-4.7-Flash 沒有這三檔努力值，但可選模型預設、開啟思考或關閉思考：透過 `chat_template_kwargs.enable_thinking` 真正切換推理，不傳 Qwen 的 `reasoning_effort`。預設不送開關，保留模型原有設定；關閉可能影響複雜問題的回答品質。[Qwen 參數](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)、[Cloudflare GLM 完整規格](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/workers-ai-models/glm-4.7-flash.json)
+Qwen3.8 的「思考模式」可手動選模型預設、關閉、low、medium、xhigh。關閉會送出 `chat_template_kwargs.enable_thinking=false` 並省略 `reasoning_effort`。模型預設不送努力值，沿用模型的 xhigh。降低努力值可能影響回答品質，也不保證整題更快。GLM-4.7-Flash 沒有這三檔努力值，但可選模型預設、開啟思考或關閉思考：透過 `chat_template_kwargs.enable_thinking` 真正切換推理，不傳 Qwen 的 `reasoning_effort`。預設不送開關，保留模型原有設定；關閉可能影響複雜問題的回答品質。[Qwen 參數](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)、[Cloudflare GLM 完整規格](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/workers-ai-models/glm-4.7-flash.json)
 
 Workers AI 的本機單次請求等待上限預設 **600 秒**，可在網頁的「單次請求等待上限（秒）」調整；環境變數 `LLM_TIMEOUT_SECONDS` 可覆寫初始值。這只是避免在舊的 180 秒時過早中止，不會使模型變快，也不能延長 Cloudflare 自己的限制。一次問答可能有查詢規劃與回答兩次模型請求，此設定不是整題總時間。憑證檢查仍固定等待 10 秒。
 
@@ -490,7 +490,7 @@ print(result.answer)
 | `CLOUDFLARE_API_TOKEN` | 只從本機設定或環境讀取，不匯出 |
 | `CLOUDFLARE_MODEL` | `anthropic/claude-haiku-4.5` |
 | `CLOUDFLARE_WORKERS_MODEL` | `@cf/qwen/qwen3.8-27b`；僅用於 Workers AI 免費額度模式 |
-| `CLOUDFLARE_WORKERS_THINKING` | `default`；Qwen3.8 可選 `low`、`medium`、`xhigh`，GLM 可選 `on`、`off` |
+| `CLOUDFLARE_WORKERS_THINKING` | `default`；Qwen3.8 可選 `off`、`low`、`medium`、`xhigh`，GLM 可選 `on`、`off` |
 | `CLOUDFLARE_GATEWAY_ID` | 空白，使用帳戶 default Gateway |
 | `LLM_TEMPERATURE` | `0` |
 | `LLM_SEED` | `42` |
@@ -611,7 +611,7 @@ Windows 透過 Start-App.bat 首次啟動時會下載固定版本的[中文語�
 
 單純問候仍由模型自然回答，也可以查詢課程資料提供提醒。若模型誤把問候當成回顧舊排程，程式會要求修正一次，仍出錯時會攔截回覆。
 
-自動模式下，Qwen3.8 27B 預設 low，GLM4.7 Flash 預設 off。程式以規則辨識綜合資料、推論、限制條件與決策需求，不額外呼叫模型。符合至少兩類訊號或明確要求詳細推導、證明時，撰寫與修正答案才提高到 medium 或 on。規劃與查核維持 low 或 off。Qwen 的 xhigh 可手動選擇。這些規則可能誤判，實際速度與正確率仍需驗證。
+自動模式下，Qwen3.8 27B 與 GLM4.7 Flash 一般工作均預設 off。單項推理需求讓 Qwen 提高到 low，GLM 維持 off。程式以規則辨識綜合資料、推論、限制條件與決策需求，不額外呼叫模型。符合至少兩類訊號或明確要求詳細推導、證明時，撰寫與修正答案才提高到 medium 或 on。規劃與查核維持 low 或 off。Qwen 的 xhigh 可手動選擇。這些規則可能誤判，實際速度與正確率仍需驗證。
 
 課業助理的模型請求失敗時，每個聊天室最多保留最近 20 筆失敗診斷，可下載 JSON。紀錄包含各階段耗時、思考設定、輸入字元數與服務回報的用量，不含問題和回答原文。服務未回報的 token 數為 null，字元數不能直接視為 token 數。清空聊天室會一併清除診斷。
 

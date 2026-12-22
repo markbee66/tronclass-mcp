@@ -160,6 +160,8 @@ def test_workers_effort_control_is_qwen_only_and_keeps_model_default():
     app.selectbox(key="model_provider").select("cloudflare_workers").run()
     assert app.selectbox(key="thinking_cloudflare_workers").value == "default"
     app.checkbox(key="manual_thinking_override").check().run()
+    app.selectbox(key="thinking_cloudflare_workers").select("off").run()
+    assert app.selectbox(key="thinking_cloudflare_workers").value == "off"
     app.selectbox(key="thinking_cloudflare_workers").select("medium").run()
     app.selectbox(key="model_name_cloudflare_workers").select("@cf/zai-org/glm-4.7-flash").run()
     assert not app.exception and not app.error

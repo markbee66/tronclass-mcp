@@ -365,6 +365,6 @@ def test_remote_fixed_model_automatically_applies_thinking_profile(model_server)
     assert not app.exception
     payloads = [body for path, body in state["requests"] if path == "/v1/chat/completions"]
     assert payloads
-    assert all(body.get("reasoning_effort") == "low" for body in payloads)
+    assert all(body.get("reasoning_effort") == "none" for body in payloads)
     result = app.session_state["records"][-1]["result"]
     assert result["metadata"]["thinking_advice"]["applied"] is True

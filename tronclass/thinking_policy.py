@@ -3,7 +3,7 @@ import re
 from copy import copy
 from dataclasses import replace
 
-VERSION = 'thinking-advice:v2'
+VERSION = 'thinking-advice:v3'
 PROFILES = ('qwen3.8-27b', 'glm-4.7-flash')
 MODELS = {
     '@cf/qwen/qwen3.8-27b':'qwen3.8-27b', 'qwen3.8:27b':'qwen3.8-27b',
@@ -31,13 +31,15 @@ def recommend_thinking(settings, question, history=()):
     matched = [name for name,pattern in signals.items() if re.search(pattern,text)]
     demanding = (len(matched) >= 2 or
                  bool(re.search(r'(?:逐步|詳細|嚴格)(?:推導|證明)|(?:請|幫我)(?:證明|推導).{4,}', text)))
-    level = 'complex' if demanding else 'simple'
-    mapped = {'qwen3.8-27b':{'simple':'low','complex':'medium'},
-              'glm-4.7-flash':{'simple':'off','complex':'on'}}
+    # A definition question can mention a reasoning operation without requesting it.
+    definition = re.search(r'是什麼意思|什麼是|何謂', text)
+    level = 'complex' if demanding else 'standard' if matched and not definition else 'simple'
+    mapped = {'qwen3.8-27b':{'simple':'off','standard':'low','complex':'medium'},
+              'glm-4.7-flash':{'simple':'off','standard':'off','complex':'on'}}
     return {'policy':VERSION, 'supported':bool(profile), 'profile':profile, 'task_level':level,
             'recommended':mapped[profile][level] if profile else settings.thinking,
             'signals':matched,
-            'reason':{'simple':'一般工作預設低負擔','complex':'需要多步推理，僅撰寫回答時提高思考程度'}[level]
+            'reason':{'simple':'一般工作預設低負擔','standard':'單項推理需求','complex':'需要多步推理，僅撰寫回答時提高思考程度'}[level]
                      if profile else '尚未確認模型種類，保留手動設定',
             'classifier_model_calls':0, 'applied':False}
 
@@ -57,7 +59,8 @@ class ThinkingBackend:
         client.settings = effective
         backend = create_backend(effective,self.name,client=client,mcp_host=self.mcp_host)
         if self.name in ('assistant','system2') and advice['supported']:
-            backend.automatic_baseline = 'off' if advice['profile']=='glm-4.7-flash' else 'low'
+            backend.automatic_baseline = ('low' if advice['profile']=='qwen3.8-27b' and
+                                          advice['task_level'] != 'simple' else 'off')
         result = backend.answer(request,progress=progress)
         advice['applied'] = advice['supported'] and result.metadata.get('model_called',True)
         return replace(result,metadata={**result.metadata,'thinking_advice':advice,

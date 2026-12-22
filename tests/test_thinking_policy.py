@@ -1,9 +1,9 @@
 from dataclasses import replace
 import pytest
-from tronclass.config import Settings, DEFAULT_WORKERS_MODEL
+from tronclass.config import Settings, DEFAULT_WORKERS_MODEL, REMOTE_OLLAMA_MODEL, REMOTE_OLLAMA_THINKING_PROFILE
 from tronclass.contracts import AnswerRequest
 
-@pytest.mark.parametrize('model,expected', [(DEFAULT_WORKERS_MODEL,'low'),('@cf/zai-org/glm-4.7-flash','off')])
+@pytest.mark.parametrize('model,expected', [(DEFAULT_WORKERS_MODEL,'off'),('@cf/zai-org/glm-4.7-flash','off')])
 def test_simple_lookup_maps_to_supported_model_level_without_a_classifier(model, expected):
     from tronclass.thinking_policy import recommend_thinking
     settings=Settings(provider='cloudflare_workers', model=model)
@@ -21,7 +21,7 @@ def test_complex_work_keeps_reasoning(model,expected):
                                '怎麼規劃', '請列出三門課並依日期排序', '這個呢？', '解釋什麼是數學證明'])
 def test_routine_tasks_stay_low_even_with_history(q):
     from tronclass.thinking_policy import recommend_thinking
-    for model,level in [(DEFAULT_WORKERS_MODEL,'low'),('@cf/zai-org/glm-4.7-flash','off')]:
+    for model,level in [(DEFAULT_WORKERS_MODEL,'off'),('@cf/zai-org/glm-4.7-flash','off')]:
         settings = Settings(provider='cloudflare_workers', model=model)
         assert recommend_thinking(settings,q,[{'role':'user','content':'先前有複雜分析'}])['recommended']==level
 
@@ -43,6 +43,12 @@ def test_stage_effort_respects_manual_override(auto,expected):
     assert client.observed == expected
     assert [row['thinking'] for row in result.metadata['stages']]==expected
 
+def test_qwen_single_reasoning_signal_uses_low():
+    from tronclass.thinking_policy import recommend_thinking
+    settings=Settings(provider='cloudflare_workers',model=DEFAULT_WORKERS_MODEL)
+    assert recommend_thinking(settings,'比較這兩門課')['recommended']=='low'
+
+
 def test_unknown_remote_alias_requires_an_explicit_profile():
     from tronclass.thinking_policy import recommend_thinking
     settings=Settings(model='tronclass-system1:latest')
@@ -62,8 +68,8 @@ def test_manual_setting_is_preserved_and_auto_does_not_mutate_shared_client():
     client.settings=settings;client.observed=[]
     result=create_backend(settings,client=client).answer(AnswerRequest('資料結構的教室在哪裡？',settings.student_id,settings.reference_time))
     assert client.settings.thinking=='medium'
-    assert client.observed==['low','low']
-    assert result.metadata['thinking']=='low'
+    assert client.observed==['off','off']
+    assert result.metadata['thinking']=='off'
     assert result.metadata['thinking_advice']['applied'] is True
     assert result.metadata['model_calls']==2
 
@@ -71,9 +77,10 @@ def test_manual_setting_is_preserved_and_auto_does_not_mutate_shared_client():
 from tests.test_llm import model_server
 
 @pytest.mark.parametrize('provider,model,profile,field,value', [
-    ('cloudflare_workers',DEFAULT_WORKERS_MODEL,'','reasoning_effort','low'),
+    ('cloudflare_workers',DEFAULT_WORKERS_MODEL,'','chat_template_kwargs',{'enable_thinking':False}),
     ('cloudflare_workers','@cf/zai-org/glm-4.7-flash','','chat_template_kwargs',{'enable_thinking':False}),
-    ('ollama','custom-alias','qwen3.8-27b','reasoning_effort','low'),
+    ('ollama',REMOTE_OLLAMA_MODEL,REMOTE_OLLAMA_THINKING_PROFILE,'reasoning_effort','none'),
+    ('ollama','custom-alias','qwen3.8-27b','reasoning_effort','none'),
     ('ollama','custom-alias','glm-4.7-flash','reasoning_effort','none'),
 ])
 def test_auto_selection_reaches_real_adapter_with_one_fake_http_request(model_server,provider,model,profile,field,value):
@@ -85,6 +92,8 @@ def test_auto_selection_reaches_real_adapter_with_one_fake_http_request(model_se
     result=create_backend(settings,'system1',client=client).answer(AnswerRequest('早安',settings.student_id,settings.reference_time))
     payloads=[p for _,p in state['requests'] if p is not None]
     assert len(payloads)==1 and payloads[0][field]==value
+    if field == 'chat_template_kwargs':
+        assert 'reasoning_effort' not in payloads[0]
     assert payloads[0]['stream'] is False
     assert result.metadata['thinking_advice']['applied'] is True
     assert client.settings is settings and client.settings.thinking=='default'

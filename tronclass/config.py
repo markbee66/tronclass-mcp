@@ -14,7 +14,7 @@ DEFAULT_CLOUDFLARE_MODEL = "anthropic/claude-haiku-4.5"
 DEFAULT_WORKERS_MODEL = "@cf/qwen/qwen3.8-27b"
 # Reviewed Workers Free candidates; keep paid models out of this UI option.
 WORKERS_FREE_MODELS = (DEFAULT_WORKERS_MODEL, "@cf/zai-org/glm-4.7-flash")
-WORKERS_REASONING_LEVELS = ("default", "low", "medium", "xhigh")
+WORKERS_REASONING_LEVELS = ("default", "off", "low", "medium", "xhigh")
 WORKERS_THINKING_MODES = {
     DEFAULT_WORKERS_MODEL: WORKERS_REASONING_LEVELS,
     "@cf/zai-org/glm-4.7-flash": ("default", "on", "off"),
@@ -96,7 +96,7 @@ class Settings:
             raise ValueError("思考模式設定只適用於 Ollama。")
         if self.provider == "cloudflare_workers" and self.thinking != "default":
             if self.thinking not in WORKERS_THINKING_MODES.get(self.model, ("default",)):
-                raise ValueError("Workers AI 思考設定無效：Qwen3.8 使用 default／low／medium／xhigh，GLM 使用 default／on／off。")
+                raise ValueError("Workers AI 思考設定無效：Qwen3.8 使用 default／off／low／medium／xhigh，GLM 使用 default／on／off。")
         url = urlparse(self.base_url)
         if self.base_url and (url.scheme not in {"http", "https"} or not url.netloc or url.query or url.fragment or url.username or url.password):
             raise ValueError("模型網址需為 http(s) 網址，例如 http://localhost:11434/v1")
