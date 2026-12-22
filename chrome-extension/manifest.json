@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "TronClass 課業助理 · Study Assistant",
+  "description": "在 Chrome 側邊欄使用本機 MCP 課業助理。僅使用模擬課程，不讀取瀏覽中的網頁。",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel"],
+  "action": { "default_title": "開啟課業助理 · Open study assistant" },
+  "background": { "service_worker": "worker.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; frame-src http://localhost:*; base-uri 'none'; form-action 'none'"
+  }
+}

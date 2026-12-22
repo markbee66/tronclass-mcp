@@ -1,5 +1,6 @@
 ﻿# Double-click launcher for testers (via Start-App.bat): prepares .venv once, then serves the
 # app to this computer only. Works on Windows PowerShell 5.1; touches no credentials.
+param([switch]$PanelOnly)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $repoRoot
@@ -108,7 +109,7 @@ try {
     Write-Host ''
     Write-Host "介面已啟動：$url" -ForegroundColor Green
     Write-Host '使用時請保持這個視窗開啟；關閉視窗即停止介面。'
-    Start-Process $url
+    if (-not $PanelOnly) { Start-Process $url }
     Wait-Process -Id $app.Id
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

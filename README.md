@@ -1,5 +1,11 @@
 # TronClass 課業助理：Streamlit + SQLite + Ollama / Cloudflare Workers AI / Claude
 
+**Chrome 側邊欄 / Chrome side panel**　[安裝與展示步驟 / Setup & demo](docs/chrome-side-panel.md)
+
+執行 `Start-Panel.bat`，在 `chrome://extensions` 載入 `chrome-extension/`，點選擴充功能即可在原分頁旁使用模擬課程。
+
+Start the local assistant with `Start-Panel.bat`, load `chrome-extension/` as an unpacked extension and click its toolbar icon. The extension uses sample data and cannot read the active tab.
+
 側邊欄的 **Language / 語言** 會自動保存最後選擇；關閉網頁或重新啟動程式後，會沿用所選語言。設定存於執行程式的電腦上，目前使用者的 `%LOCALAPPDATA%\TronClassAssistant\ui-language.json`，不會跨電腦同步。尚未選擇或儲存檔無效時，使用 `TRONCLASS_UI_LANGUAGE` 指定的預設語言（`en`／`zh`），未指定則為英文。保存失敗會顯示提示，當次選擇仍有效。
 
 課業助理的聊天頁與批次測試共用 `answer()`。模型先根據問題及對話歷史選擇資料類別與課程範圍，Python 從 SQLite 讀出相應的學生可見紀錄，再交給同一個模型回答。公告改期、作業欄位未更新、討論區非官方資訊等情境原樣保留。
