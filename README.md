@@ -2,7 +2,7 @@
 
 <div align="center">
 
-# 📚 TronClass Study Assistant
+# 📚 TronClass AI Study Assistant
 
 **An MCP-based multi-agent assistant that checks course records before it answers.**
 
@@ -13,7 +13,7 @@
 [![Streamlit][streamlit-shield]][streamlit-url]
 [![SQLite][sqlite-shield]][sqlite-url]
 
-[Quick start](#getting-started) · [Architecture](#architecture) · [Failure cases and fixes](docs/defect-comparisons.md) · [Full user guide (中文)](docs/user-guide.md)
+[Quick start](#getting-started) · [Architecture](#architecture) · [Verification log](VERIFICATION_LOG.md) · [Full user guide (中文)](docs/user-guide.md)
 
 </div>
 
@@ -35,11 +35,11 @@
 
 ## 1. Overview and pain points · 專題簡介與痛點
 
-> **中文摘要**：作業頁、更正公告和個人進度常常對不起來。本系統替學生查出目前有效的規定、附上依據，再協助安排時間。全部使用模擬資料，沒有連接校方系統。
+> **中文摘要**：課程資訊分散又互相矛盾，學生也很難判斷該先做哪一件。本系統查出目前有效的規定、附上依據，再依工作量和可用時間安排順序。全部使用模擬資料，沒有連接校方系統。
 
-### The problem
+### The problems
 
-Course information is spread over several pages, and the pages can disagree. Our sample data contains this case for Data Structures assignment 3:
+**1. Course information is scattered and can disagree.** Our sample data contains this case for Data Structures assignment 3:
 
 | Source | Deadline shown |
 |---|---|
@@ -49,6 +49,10 @@ Course information is spread over several pages, and the pages can disagree. Our
 
 A student who reads only the first two can miss the deadline. A language model given the same pages can make the same mistake, and it will sound certain.
 
+**2. Knowing the deadlines does not tell a student what to do first.** Several courses compete for the same few free hours, and one task may have to wait for another.
+
+**3. Not all work is in TronClass.** Group subtasks and personal study goals are usually kept somewhere else.
+
 ### Who it is for
 
 University students who manage several courses, group work and limited free time.
@@ -57,17 +61,22 @@ University students who manage several courses, group work and limited free time
 
 - **Finds the current rule.** It reads assignments together with announcements and shows the source.
 - **Keeps three questions apart.** "When is it due?", "Have I submitted it?" and "How much work is left?" use different records.
-- **Plans around real free time.** It orders tasks by deadline, prerequisites and goals, and warns when time is short.
+- **Helps decide what to do first.** It orders course, group and personal tasks by deadline, prerequisites and goals, fits them into free time, and warns when time is short.
 - **Saves only what the student asked for.** Values are checked against the student's own message before saving.
 
 ### Goals and KPIs
 
-| Goal | How we measure it | Current status |
-|---|---|---|
-| Correct, sourced answers | Correct answers on [20 acceptance](evaluation/cases.acceptance.json) and [14 follow-up](evaluation/cases.round2.json) questions, 5 runs each, graded by a person | Question sets ready. **The full graded run is not done, so we do not claim an accuracy rate.** |
-| No wrong or unrequested saves | Saved values compared with the student's request | Covered by automated tests. Graded live-model run pending. |
-| No model cost for simple lookups | Generative model calls per supported question | **0 calls** for the five questions in [Usage](#usage) |
-| Stable code | Automated tests passed | **1,009 of 1,009** (23 Dec 2026). They use simulated models and do not measure AI accuracy. |
+These are the five KPIs on our A3 poster.
+
+| KPI | Current result |
+|---|---|
+| Academic data categories | **19 of 19** available as read-only MCP tools |
+| Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 Dec 2026. Long requests can still time out. |
+| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2: **not measured yet**. The [20](evaluation/cases.acceptance.json) + [14](evaluation/cases.round2.json) questions still need a full run graded by a person. |
+| MCP tool execution | **40 tools** in use. The five questions in [Usage](#usage) need no language model at all. |
+| Task scheduling efficiency | In the sample scenario, the plan fills **120 of 120** free minutes and lists the tasks that do not fit |
+
+All **1,048** automated tests passed on 23 Dec 2026. They use simulated models, so they show that the program works, not how accurate the AI is.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -75,17 +84,16 @@ University students who manage several courses, group work and limited free time
 
 ## 2. Architecture and MCP components · 系統架構與 MCP 模組
 
-> **中文摘要**：介面把問題交給協調器。協調器透過 MCP 工具讀寫資料，模型只負責規劃、撰寫和查核，不能直接碰資料庫。
+> **中文摘要**：網頁程式同時是 MCP 客戶端，透過 MCP 工具讀寫資料。模型只負責規劃、撰寫和查核，不能直接碰資料庫。
 
-```mermaid
-flowchart TB
-    U["Student"] --> UI["Streamlit UI<br/>app.py"]
-    UI --> O["Orchestrator + MCP client<br/>assistant.py, mcp_bridge.py"]
-    O <-->|"plan, answer, review"| M["Language model<br/>Ollama or Cloudflare"]
-    O <-->|"MCP over stdio"| S["MCP server<br/>mcp_server.py, 40 tools"]
-    S -->|"read only"| C[("Course data<br/>course.db")]
-    S <-->|"read and checked writes"| P[("Personal tasks<br/>planner.db")]
-```
+![Architecture: the student uses a web application, which reaches the MCP server over stdio and the remote AI model over HTTP; results pass through agent collaboration and verification](docs/architecture.png)
+
+| Part of the diagram | Code |
+|---|---|
+| Web application (MCP host and client) | `app.py`, `tronclass/assistant.py`, `tronclass/mcp_bridge.py` |
+| MCP server | `tronclass/mcp_server.py` |
+| Remote AI model | `tronclass/llm.py`. Cloudflare or a local Ollama can be used instead of the school VM. |
+| Agent collaboration and verification | `tronclass/agents.py`, `tronclass/review.py`, `tronclass/answer_check.py` |
 
 ### How a question is answered
 
@@ -227,16 +235,20 @@ Run `Start-Panel.bat` and load the `chrome-extension` folder in Chrome to use th
 
 ## 5. Verification · 查核與驗證
 
-> **中文摘要**：下表是開發時實際修正的問題。修正結果由程式測試驗證，真實模型的完整評分尚未完成。
+> **中文摘要**：期中版（System 1）的四個錯誤，期末版（System 2）都會攔下。完整對照見 [VERIFICATION_LOG.md](VERIFICATION_LOG.md)。
 
-| Problem we found | Earlier behaviour | What stops it now |
+| Question | ❌ System 1 answered | ✅ System 2 |
 |---|---|---|
-| Answer contradicts the record | Said the score was 99 when the published points add up to 27.5 | The answer check compares scores and dates with the records |
-| Invented information | Gave a deadline for assignment 5, which does not exist | The system says it cannot find the item and lists the real ones |
-| Lost context | A follow-up about assignment 2 returned every grade | The chat remembers which assignment is being discussed |
-| Wrong value saved | "An hour and a half" was saved as 1 minute | The save is refused unless the number matches the message |
+| When is Statistics assignment 3 due? | 5 Nov, 23:59 (old field) | Blocks it and shows 13:40, from announcement A06 |
+| What will my final score be? | A total of 38.85, using an invented score | Blocks it and shows 13.05 points earned so far, with the calculation |
+| When is Data Structures assignment 5 due? | "It does not exist", plus an invented date for assignment 4 | Says it does not exist and gives no date |
+| When is the Data Science assignment due? (no such course) | An invented date, 10 Nov | Blocks it: the course and the date are not in the data |
 
-The lost-context case comes from a recorded user session. The other three replay a scripted model reply, so both versions receive the same input. Inputs, outputs and tests are in [defect comparisons](docs/defect-comparisons.md).
+The first three System 1 answers come from our midterm test log and the last from our midterm slides. System 2 results come from replaying those mistakes through the current checks. You can repeat the replay without a model:
+
+```powershell
+.venv\Scripts\python.exe -m evaluation.replay_system1
+```
 
 Run the automated tests:
 
@@ -251,6 +263,7 @@ Run the automated tests:
 - The student ID is a setting. It is not a login system.
 - Answers that use a model can take from under a minute to several minutes, and remote services can time out.
 - Lookups without a model understand Chinese only.
+- The program checks can miss a wrong answer about a non-existent course if its name is in English and the date belongs to another course.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -258,14 +271,16 @@ Run the automated tests:
 
 ## 6. Team contributions · 組員分工
 
-<!-- TODO before submission: fill in the real names and student IDs, and have every member confirm the work listed. The areas below were drafted from commit history. -->
+<!-- TODO before submission: fill in all six members. -->
 
-| Name · 姓名 | Student ID · 學號 | GitHub | Responsibilities · 負責模組 |
-|---|---|---|---|
-| _To be added_ | _To be added_ | [@markbee66](https://github.com/markbee66) | Task planning, chat memory, learning profile, model-free lookups, Cloudflare support |
-| _To be added_ | _To be added_ | [@lee-cheng-leaf](https://github.com/lee-cheng-leaf) | First Streamlit and database version, reviewer agents, answer and save checks, workload analysis, evaluation tools |
-| _To be added_ | _To be added_ | [@js81jydi](https://github.com/js81jydi) | MCP connection, personal task planning, course queries, remote model settings |
-| _To be added_ | _To be added_ | [@stonewallpublic](https://github.com/stonewallpublic) | Shared Ollama gateway, private network access, response settings |
+| Name · 姓名 | Student ID · 學號 | Responsibilities · 負責模組 |
+|---|---|---|
+| _To be added_ | _To be added_ | _To be added_ |
+| _To be added_ | _To be added_ | _To be added_ |
+| _To be added_ | _To be added_ | _To be added_ |
+| _To be added_ | _To be added_ | _To be added_ |
+| _To be added_ | _To be added_ | _To be added_ |
+| _To be added_ | _To be added_ | _To be added_ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -287,6 +302,7 @@ docs/               Detailed documents
 
 | Read this | To learn about |
 |---|---|
+| [Verification log](VERIFICATION_LOG.md) | System 1 failures, System 2 guardrails and reflection |
 | [User guide](docs/user-guide.md) (中文) | Every feature, model setup and server maintenance |
 | [Agent collaboration](docs/agent-collaboration.md) (中文) | Roles, permissions, review rules and logs |
 | [Defect comparisons](docs/defect-comparisons.md) (中文) | Problems before and after each fix |

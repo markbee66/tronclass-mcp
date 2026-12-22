@@ -23,6 +23,10 @@ NOT_FOUND = re.compile(r'找不到|查無|沒有找到|未找到|不存在|並�
 SCORE = re.compile(r'(?P<n>\d+(?:\.\d+)?|[零〇一二兩三四五六七八九十百]{2,})\s*分(?![鐘項數配])')
 EXPRESSION = re.compile(r'((?:\d+(?:\.\d+)?\s*%?\s*[+\-×xX*÷/]\s*)+\d+(?:\.\d+)?\s*%?)\s*=\s*(\d+(?:\.\d+)?)')
 TOLERANCE = 0.05
+STATED_DEADLINE = re.compile(r'截止|期限|到期|\bdue\b|deadline', re.I)
+COURSE_WORK = re.compile(r'作業|報告|考|\blab\b|assignment|homework', re.I)
+# Advice and time windows carry dates of their own; they are not claims about a deadline.
+NOT_A_DEADLINE = re.compile(r'建議|提前|預留|本[週周]|[這下上][週周]|未來|接下來|天內|期間|範圍')
 
 
 # ---------------------------------------------------------------- evidence
@@ -242,7 +246,38 @@ def _occurrences(text, needle):
         start = text.find(needle, start + 1)
 
 
-def check_answer(answer, facts, unmatched=()):
+def known_days(*texts):
+    """Every (month, day) written in this turn's data or by the student."""
+    return {stated[1:3] for text in texts for stated in mentioned_dates(text)}
+
+
+def unknown_claims(answer, names, facts, reported=()):
+    """Dates or scores for a course the data does not have, and deadlines found in no source at all.
+    The second needs facts['known_days']; sentences on `reported` items already have their own finding."""
+    known, said = facts.get('known_days'), facts.get('student_days', set())
+    course_names = [compact(name) for name in facts['course_names'].values()]
+    findings = []
+    for _, sentence in sentences(answer):
+        text = normalize(sentence)
+        days = [stated for stated, _, _ in date_statements(text) if stated[1:3] not in said]
+        if NOT_FOUND.search(text):
+            continue
+        if any(phrase and phrase in compact(text) for phrase in reported):
+            continue
+        if not any(name in compact(text) for name in course_names):
+            for name in names:
+                if name in compact(text) and (days or SCORE.search(TIME.sub(' ', text))):
+                    findings.append(dict(code='claim_about_missing', entity=name,
+                                         detail=f'回答替可見資料中找不到的「{name}」寫了日期或分數：「{sentence.strip()[:60]}」。'))
+        if known is None or not (STATED_DEADLINE.search(text) and COURSE_WORK.search(text)) or NOT_A_DEADLINE.search(text):
+            continue
+        findings += [dict(code='unsupported_date', entity=None, stated=describe_date(stated),
+                          detail=f'回答寫了期限 {describe_date(stated)}，本輪查詢資料中沒有這個日期。')
+                     for stated in days if stated[1:3] not in known]
+    return findings
+
+
+def check_answer(answer, facts, unmatched=(), unknown_courses=()):
     """Findings for one written answer; an empty list means nothing contradicted the evidence."""
     from tronclass.homework_facts import check_homework_counts
     findings = check_homework_counts(answer,facts.get('homework_facts'),facts['course_names'].values())
@@ -303,6 +338,9 @@ def check_answer(answer, facts, unmatched=()):
                     dates or SCORE.search(text)):
                 findings.append(dict(code='claim_about_missing', entity=mention,
                                      detail=f'回答替可見資料中找不到的「{mention}」寫了日期或分數：「{sentence.strip()[:60]}」。'))
+    dated = {finding.get('stated') for finding in findings}
+    findings += [finding for finding in unknown_claims(answer, unknown_courses, facts, [phrase for _, phrase in missing])
+                 if finding['code'] != 'unsupported_date' or finding['stated'] not in dated]
     seen, unique = set(), []
     for finding in findings:
         key = (finding['code'], finding.get('entity'), finding.get('stated'))
@@ -406,10 +444,11 @@ def effective_text(item):
     return '、'.join(describe_date(date) for date in source['dates']) + f'（依{source_label(source)}）'
 
 
-def reply_findings(reply, entities):
+def reply_findings(reply, entities, unknown_courses=()):
     """A direct reply without any query that still states a course deadline or a score."""
     names = [compact(entity['title']) for entity in entities if entity['type'] == 'course']
     names += [compact(assignment_short_name(entity['title'])) for entity in entities if entity['type'] == 'assignment']
+    names += [compact(name) for name in unknown_courses]
     text = normalize(reply or '')
     if not any(name and name in compact(text) for name in names):
         return []
