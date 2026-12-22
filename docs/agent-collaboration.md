@@ -79,7 +79,8 @@ context → planner → plan_checker → plan_reviewer ─┐
 | 規劃 | unsupported_reply | 沒有查詢就在直接回覆寫了課程期限或分數 |
 | 回答 | outdated_deadline、unsupported_deadline | 寫了已被更正取代的期限，或資料中沒有的期限 |
 | 回答 | grade_mismatch、unsupported_number | 總分或實得分數與工具結果不同；分數既不在資料中，也不是回答中驗算正確的計算 |
-| 回答 | claim_about_missing | 替查無的項目寫了日期或分數 |
+| 回答 | claim_about_missing | 替查無的作業或課程寫了日期或分數 |
+| 回答 | unsupported_date | 寫了期限，但日期不在本輪資料，也不是使用者自己提到的 |
 
 任務名稱與編號在解析訊息前先被遮蔽，所以名稱裡的「完成」或「作業三」的「三」不會被當成指令或數值。保存後的回條是三方比對（使用者要求、模型操作、實際保存）：只有三者一致才寫「保存值與要求一致」，否則逐項列出差異或「本輪未處理」。
 

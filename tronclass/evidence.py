@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 SCHEDULE_WORDS = re.compile(r'截止|延期|延到|更正|改為|改成|改到|繳交|上傳|逾時|期限|時間')
-MENTION = re.compile(r'(作業|心得報告|lab)\s*([一二三四五六七八九十]+|\d+)', re.IGNORECASE)
+MENTION = re.compile(r'(作業|心得報告|lab)\s*([一二三四五六七八九十]+(?![一二三四五六七八九十月])|\d+(?!\d|\s*[/月]\s*\d))', re.IGNORECASE)
 DESCRIPTIVE = re.compile(r'(?:期中|期末|補交|補充|加分|選做|額外)[\u4e00-\u9fffA-Za-z0-9]{0,12}作業')
 QUOTED_NAME = re.compile(r'[「“"]([^」”"\n]{1,60}(?:作業|報告))[」”"]')
 
@@ -73,6 +73,40 @@ def unmatched_mentions(question, entities):
             missing.append({'mention': f'{course[1]} {mention}' if course else mention,
                             'course_id': course[2] if course else None})
     return missing
+
+
+COURSE_ITEM = re.compile(r'^(?P<name>[\u4e00-\u9fff]{2,12}?)(?:這門課程?|這堂課|課程)?的?'
+                         r'(?:作業|心得報告|期末報告|期中報告|報告|期中考|期末考|小考|考試|成績)')
+LEADING_WORDS = re.compile(r'^(?:你好|您好|請問|請|麻煩|幫我|我想知道|我想問|我想查|想問|想知道|告訴我|查詢|查一下|查|列出|'
+                           r'我記得|聽說|那麼|那|還有|以及|我的|我)')
+NOT_A_COURSE = re.compile(r'[這那哪每各的是把嗎沒未已幾週周]|所有|全部|整個|今天|明天|昨天|本月|下個|上次|下次|最近|最新|最後|最終|'
+                          r'目前|現在|小組|個人|分組|其他|其它|重要|需要|有沒有|還有|有哪|有什麼|有保存|什麼|多少|'
+                          r'完成|繳交|補交|遲交|加分|選做|額外|課程|課堂|平時|到期|截止|公布|登錄|系統|學期|期中|期末')
+
+
+def unknown_course_names(question, entities):
+    """Chinese course names at the start of a clause ('資料科學作業…') that nothing visible carries.
+
+    Short forms count as known when their characters occur in order in a course name ('資結' for 資料結構).
+    Names in Latin letters are skipped: a translation of a real course looks the same as an unknown one."""
+    titles = [compact(entity['title']) for entity in entities]
+    courses = [compact(entity['title']) for entity in entities if entity['type'] == 'course']
+
+    def short_form(name, title):
+        rest = iter(title)
+        return all(char in rest for char in name)
+    names = []
+    for clause in re.split(r'[\s，,。；;：:！!？?、「」]+', question):
+        while (shorter := LEADING_WORDS.sub('', clause)) != clause:
+            clause = shorter
+        match = COURSE_ITEM.match(clause)
+        if not match or NOT_A_COURSE.search(match['name']):
+            continue
+        name = match['name']
+        if not (any(name in title for title in titles) or any(course in name or short_form(name, course)
+                                                             for course in courses)) and name not in names:
+            names.append(name)
+    return names
 
 
 def result_count(data):

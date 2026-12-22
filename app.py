@@ -25,7 +25,9 @@ from tronclass.waiting_ui import WaitingIndicator
 from tronclass.thinking_policy import recommend_thinking, MODELS
 from tronclass.workload import workload_summary
 
-st.set_page_config(page_title=tr("TronClass 課業助理", current_language()), page_icon="📚", layout="wide")
+PANEL = st.query_params.get("sidepanel") == "1"
+st.set_page_config(page_title=tr("TronClass 課業助理", current_language()), page_icon="📚", layout="wide",
+                   initial_sidebar_state="collapsed" if PANEL else "auto")
 
 SECTIONS = {
     "課程資訊": "courses",
@@ -396,14 +398,32 @@ def main():
                          key="ui_language", on_change=remember_language)
     if st.session_state.get("language_storage_error"):
         st.sidebar.warning(tr("無法保存語言設定，請確認本機使用者資料夾可寫入；目前選擇仍可使用。"))
-    st.title(tr("📚 TronClass 課業助理"))
+    if PANEL:
+        # Signal readiness only to the embedding extension. No chat data crosses the frame.
+        st.html("""
+        <style>
+          [data-testid="stMainBlockContainer"] { padding: 3.5rem .85rem 1.2rem; }
+          [data-testid="stAppDeployButton"], .stAppDeployButton { display:none; }
+          [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap:.65rem; }
+          [data-testid="stChatMessage"] { padding: .6rem; gap: .4rem; }
+          [data-testid="stChatMessage"] p { overflow-wrap: anywhere; }
+          [data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] { display:none; }
+        </style>
+        <script>
+          const parentOrigin = window.location.ancestorOrigins?.[0];
+          if (parentOrigin?.startsWith("chrome-extension://"))
+              window.parent.postMessage("tronclass-panel-ready-v1", parentOrigin);
+        </script>
+        """, unsafe_allow_javascript=True)
+    else:
+        st.title(tr("📚 TronClass 課業助理"))
     room_controls = st.sidebar.container()
     with st.sidebar:
         st.header(tr("模型設定"))
         providers = {"ollama": "Ollama", "cloudflare_workers": tr("Cloudflare Workers AI（免費額度）"),
                      "cloudflare": "Cloudflare → Claude"}
-        # The page always opens on remote Ollama; LLM_PROVIDER and [app] provider still drive the CLI.
-        provider = st.selectbox(tr("模型服務"), list(providers), index=0,
+        # Opening the panel must not probe the remote Ollama service.
+        provider = st.selectbox(tr("模型服務"), list(providers), index=1 if PANEL else 0,
                                 format_func=providers.get, key="model_provider", on_change=invalidate_connection)
         try:
             defaults = Settings.from_env(provider=provider)
@@ -612,7 +632,11 @@ def main():
             st.error(tr_message(str(exc)))
             st.stop()
 
-    render_workload(planner_state, settings.reference_time)
+    if PANEL:
+        with st.expander(tr("工作量摘要")):
+            render_workload(planner_state, settings.reference_time)
+    else:
+        render_workload(planner_state, settings.reference_time)
 
     chat_tab, data_tab, planner_tab = st.tabs([tr("課業問答"), tr("資料查詢"), tr("待辦與時段")])
     with planner_tab:
@@ -620,7 +644,9 @@ def main():
     with data_tab:
         render_data(snapshot)
     with chat_tab:
-        if connection_error or not settings.model or not settings.base_url:
+        if PANEL and not connection_error and (not settings.model or not settings.base_url):
+            st.caption(tr("可直接查詢模擬課程。需要模型時，請從左上角開啟設定。"))
+        elif connection_error or not settings.model or not settings.base_url:
             st.warning(tr_message(connection_error) or tr("請完成模型設定；Cloudflare 需設定帳戶 ID，Ollama 需指定已安裝模型。資料查詢可直接使用。"))
         records = st.session_state.records
         replies = sum(item["role"] == "assistant" for item in st.session_state.messages)
@@ -643,7 +669,7 @@ def main():
                 st.warning(tr("已要求關閉思考，但服務仍回傳思考內容；目前 Ollama 版本或模型可能不支援此設定。"))
             if latest["metadata"].get("finish_reason") == "length":
                 st.warning(tr("模型回報回答未完成（length）。請取消或提高自訂輸出上限，並檢查剩餘上下文；調整後重新提問。此狀況已記錄於匯出結果。"))
-            st.download_button(
+            (st.sidebar if PANEL else st).download_button(
                 tr("下載對話與執行紀錄（JSON）"),
                 json.dumps(st.session_state.records, ensure_ascii=False, indent=2),
                 file_name="tronclass_conversation.json", mime="application/json",

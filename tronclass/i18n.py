@@ -16,6 +16,8 @@ LANGUAGE_PATH = (
 )
 
 EN = {
+    "工作量摘要": "Workload summary",
+    "可直接查詢模擬課程。需要模型時，請從左上角開啟設定。": "Sample course lookup is available. Open settings at the top left for model access.",
     "手動覆寫思考程度": "Override thinking manually",
     "預設依問題自動選擇思考程度；簡單課程資訊會自動直接查詢，不需要勾選。": "Thinking is selected automatically by default; simple course facts use direct lookup automatically. No opt-in is needed.",
     "尚未確認底層模型種類，暫時沿用原思考設定；請在連線資料確認一次模型種類。": "Model family is unconfirmed; keeping existing thinking settings. Confirm the model family once in connection settings.",

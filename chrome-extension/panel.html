@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TronClass 課業助理</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#2459cd"/>
+      <path d="M6 9q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM16 10v14" fill="none" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
+    </svg>
+    <div><strong>TronClass 課業助理</strong><small>模擬資料 · Sample data</small></div>
+    <button id="settings" aria-expanded="false" aria-controls="config" title="本機連線設定 · Connection">連線 · Port</button>
+  </header>
+  <form id="config" hidden>
+    <label for="port">localhost 連接埠 · Port</label>
+    <div><input id="port" type="number" min="1024" max="65535" required value="8501">
+      <button>重連 · Connect</button></div>
+    <small>請使用啟動視窗列出的連接埠。重新連線會重載介面，請先送出草稿。</small>
+  </form>
+  <main>
+    <iframe title="課業問答與個人待辦" referrerpolicy="no-referrer" hidden></iframe>
+    <section role="status">
+      <h1>正在連接本機助理…</h1>
+      <div id="help" hidden>
+        <p>請在專案資料夾執行 <b>Start-Panel.bat</b>，保留啟動視窗。若已啟動，請按上方「連線」確認連接埠。</p>
+        <p>Run Start-Panel.bat and check the local port. Keep the launcher open.</p>
+        <button id="retry">重試 · Retry</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

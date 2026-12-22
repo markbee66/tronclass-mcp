@@ -23,10 +23,11 @@ from tronclass.workload_view import render_workload
 from tronclass.learning_profile import profile_request_values
 from tronclass.query_evidence import workload_period, quoted_notice, render_quoted_notice, render_task_status
 from tronclass.evidence import (call_evidence, evidence_notice, failure_answer, matched_mentions,
-                                unmatched_mentions)
+                                unknown_course_names, unmatched_mentions)
 from tronclass.plan_recall import ambiguous_answer, plan_index, program_recall, recall_answer, validate_saved_plans
 from tronclass.agents import Progress, RoleGateway, Trace, role_seconds
-from tronclass.answer_check import blocked_answer, check_answer, evidence_facts, insufficient_answer, reply_findings
+from tronclass.answer_check import (blocked_answer, check_answer, evidence_facts, insufficient_answer, known_days,
+                                    reply_findings)
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded, action_schema, check_actions,
                                       clarification_answer, mutation_requested, parse_actions, saved_update_receipt,
                                       verify_actions, verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
@@ -495,6 +496,7 @@ class CourseAssistant(System1Assistant):
                         show_identifiers=plan.get('show_identifiers', False), recall_ref=plan.get('recall_plan_ref'))
 
         unmatched = unmatched_mentions(request.question, entities)
+        unknown_courses = unknown_course_names(request.question, entities)
         missing_only = bool(unmatched) and not matched_mentions(request.question, entities)
 
         def check_plan(plan, action):
@@ -504,7 +506,7 @@ class CourseAssistant(System1Assistant):
                 found = check_actions(plan['actions'], editable_state, previous_focus, request.question,
                                       course_deadlines=course_deadlines, courses=courses, history=request.history)
             elif not plan['calls'] and plan['recall_ref'] is None and not missing_only:
-                found = reply_findings(plan['reply'], entities)
+                found = reply_findings(plan['reply'], entities, unknown_courses)
             else:
                 found = []
             if greeting and plan['recall_ref'] is not None:
@@ -771,8 +773,12 @@ class CourseAssistant(System1Assistant):
                          summary={'context_sha256': sha256(context), 'characters': len(answer)})
             facts = evidence_facts(tool_results, courses, entities)
             facts["homework_facts"] = homework
+            facts['student_days'] = known_days(request.question, *(message['content'] for message in request.history
+                                                                   if message['role'] == 'user'))
+            facts['known_days'] = facts['student_days'] | known_days(context)
+            missing_courses = [name for name in unknown_courses if name not in context]
             began = time.perf_counter()
-            problems = check_answer(answer, facts, unmatched)
+            problems = check_answer(answer, facts, unmatched, missing_courses)
             trace.record('answer_checker', 'check', seconds=time.perf_counter() - began,
                          summary={'findings': [item['code'] for item in problems]})
             first = handoffs.add('answer', 1, 'answerer', input_value=answer_messages, output=answer,
@@ -795,7 +801,7 @@ class CourseAssistant(System1Assistant):
                 revised_problems = []
                 if revised_completion is not None:
                     began = time.perf_counter()
-                    revised_problems = check_answer(revised_completion.text, facts, unmatched)
+                    revised_problems = check_answer(revised_completion.text, facts, unmatched, missing_courses)
                     trace.record('answer_checker', 'recheck', seconds=time.perf_counter() - began,
                                  summary={'findings': [item['code'] for item in revised_problems]})
                 failure = f'修正失敗（{problem}）' if problem else '修正版仍與證據不一致'
