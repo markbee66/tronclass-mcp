@@ -45,7 +45,7 @@ def test_auto_thinking_control_applies_per_turn_and_displays_saved_advice(monkey
     assert not any(x.key in {'direct_course_queries','auto_thinking'} for x in app.checkbox)
     app.chat_input[0].set_value('資料結構的助教是誰？').run()
     assert not app.exception
-    assert observed==['low','low']
+    assert observed==['off','off']
     result=app.session_state['records'][-1]['result']
     assert result['metadata']['thinking_advice']['applied'] is True
     assert any('思考建議' in x.value for x in app.caption)

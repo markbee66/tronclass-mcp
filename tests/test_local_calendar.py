@@ -15,6 +15,43 @@ class NoModel:
         raise AssertionError('unexpected generation')
 
 
+@pytest.mark.parametrize('provider,model,profile', [
+    ('ollama','tronclass-system1:latest','qwen3.8-27b'),
+    ('cloudflare_workers','@cf/zai-org/glm-4.7-flash',''),
+])
+@pytest.mark.parametrize('kind', ['報告','作業'])
+def test_weekly_completion_routes_before_generation(provider, model, profile, kind):
+    s = Settings(provider=provider, model=model, thinking_profile=profile,
+                 auto_thinking=True, direct_course_queries=True)
+    result = create_backend(s, client=NoModel()).answer(AnswerRequest(
+        '你幫我看一下我這禮拜需要完成什麼'+kind, s.student_id, s.reference_time))
+    assert result.metadata['model_calls'] == 0
+    assert result.metadata['local_routing']['start'] == '2026-10-26'
+    assert result.metadata['local_routing']['end'] == '2026-11-01'
+    assert '心得報告二' in result.answer and '已逾期' in result.answer
+    assert all(x not in result.answer for x in ['Lab 6','假設檢定','二元搜尋樹','期中報告定稿'])
+    if kind == '報告':
+        assert '整理小組報告資料' in result.answer
+        assert all('報告' in src['title'] for src in result.sources)
+
+
+def test_report_filter_survives_changing_dates(ask):
+    result = ask('下週有哪些報告要交？')
+    assert '心得報告二' not in result.answer and 'Lab 6' not in result.answer
+    assert '2026-11-08' in result.answer
+    result = ask('本週有哪些報告截止', '2026-11-25T09:00:00+08:00')
+    assert '期中報告定稿' in result.answer and '監控社會' not in result.answer
+    draft = ask('本週有哪些報告截止', '2026-11-10T09:00:00+08:00')
+    assert '期中報告初稿' in draft.answer and '11/26' not in draft.answer
+    assert '2026-11-12 23:59' in draft.answer
+
+
+@pytest.mark.parametrize('q', ['這週幫我完成報告並標記完成','本週哪些報告不需要交',
+                               '下週有哪些報告和作業要交','這週有哪些統計學報告'])
+def test_report_filter_preserves_extra_conditions(q):
+    assert asyncio.run(direct_course_lookup(q, [], None, Settings().reference_time)) is None
+
+
 @pytest.fixture
 def ask():
     settings = Settings(direct_course_queries=True)

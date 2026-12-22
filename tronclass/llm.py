@@ -364,7 +364,7 @@ class CloudflareWorkersClient(CloudflareClaudeClient):
         payload = {"messages": messages, "temperature": self.settings.temperature, "stream": False,
                    "options": {"rejectIfBusy": True}}
         if self.settings.thinking != "default":
-            if self.settings.model == DEFAULT_WORKERS_MODEL:
+            if self.settings.model == DEFAULT_WORKERS_MODEL and self.settings.thinking != "off":
                 payload["reasoning_effort"] = self.settings.thinking
             else:
                 payload["chat_template_kwargs"] = {"enable_thinking": self.settings.thinking == "on"}

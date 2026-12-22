@@ -1,6 +1,6 @@
 """Conservative facts from retrieved assignment/submission records; no LLM calls."""
 import re
-from datetime import datetime
+from datetime import date, datetime
 from tronclass.answer_check import deadline_facts
 from tronclass.write_request import normalize, number_value
 
@@ -19,7 +19,26 @@ def submission_state(record):
     return 'unknown'
 
 
-def deadline_status(row,reference):
+def unique_course_year(course, month, day):
+    try:
+        start = date.fromisoformat(course['start_date'])
+        end = date.fromisoformat(course['end_date'])
+    except (TypeError, KeyError, ValueError):
+        return None
+    years = []
+    for year in range(start.year, end.year+1):
+        try:
+            candidate = date(year,month,day)
+        except ValueError:
+            continue
+        if start <= candidate <= end:
+            years.append(year)
+            if len(years)>1:
+                return None
+    return years[0] if years else None
+
+
+def deadline_status(row,reference,course=None):
     facts=deadline_facts(row,row.get('announcements',[]))
     source=facts['effective']
     result={'deadline_source_id':source['id'] if source else None,'deadline_status':'unknown',
@@ -40,6 +59,10 @@ def deadline_status(row,reference):
         # a notice without a year cannot be silently assigned the current year.
         if (original.month,original.day)==(month,day):
             year=original.year;result['year_basis']='matching_original_date'
+    if year is None and course and source['kind']=='notice':
+        year = unique_course_year(course,month,day)
+        if year:
+            result['year_basis']='course_period'
     if year is None:
         return result
     try:
@@ -62,7 +85,8 @@ def deadline_status(row,reference):
     return result
 
 
-def build_homework_facts(tool_results,reference_time):
+def build_homework_facts(tool_results,reference_time,*,courses=()):
+    periods={c['course_id']:c for c in courses}
     records={};conflicts=set();submissions={};notices={}
     for result in tool_results:
         candidates=list(result.get('official_announcements',[]))
@@ -94,7 +118,7 @@ def build_homework_facts(tool_results,reference_time):
         state='unknown' if key in conflicts else submission_state(row.get('submission_record') or submissions.get(key))
         counts[state]+=1
         items.append({'course_id':key[0],'assignment_id':key[1], 'title':row['title'],
-                      'submission_state':state,**deadline_status({**row,'announcements':[n for (course,_),n in notices.items() if course==key[0]]},reference)})
+                      'submission_state':state,**deadline_status({**row,'announcements':[n for (course,_),n in notices.items() if course==key[0]]},reference,periods.get(key[0]))})
     return {'policy':VERSION,'scope':'retrieved_assignments_only','reference_time':reference_time,
             'counts':counts,'assignments':items,
             'semantics':'submitted 是已繳，不等於作業已完成；unknown 不等於未繳。只統計本輪查得的作業，公告單獨提及的要求不併入筆數。'}

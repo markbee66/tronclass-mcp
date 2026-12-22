@@ -165,6 +165,9 @@ def render_record(result, number):
     advice = meta.get('thinking_advice')
     if advice and advice.get('supported') and meta.get('model_called') is not False:
         applied = '已自動套用' if advice['applied'] else '保留手動設定'
+        if advice['applied'] and advice['recommended']=='low' and any(
+                s.get('stage')=='answering' and s.get('thinking')=='off' for s in meta.get('stages',[])):
+            applied = '已自動套用，初稿關閉思考，查核維持 low'
         st.caption(tr('思考建議：{level}；{reason}；{applied}',level=advice['recommended'],
                       reason=tr(advice['reason']),applied=tr(applied)))
     if not (result["sources"] or result["tool_calls"] or meta.get("updates") or meta.get("collaboration")):

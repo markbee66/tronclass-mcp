@@ -79,6 +79,47 @@ EXCLUDED = re.compile(
 PERIOD = re.compile(r"今天|今日|明天|明日|這週|本週|這禮拜|本禮拜")
 
 
+@lru_cache(maxsize=1)
+def work_prototypes():
+    embed, _, _ = encoder()
+    examples = {
+        'completion': ('我需要完成哪些作業','我有什麼報告要趕完','哪些功課得做完','我要忙哪些報告'),
+        'submission': ('有哪些報告要繳交','什麼功課得交出去','哪些作業截止','有哪些報告要上交'),
+        'other': ('我有哪些報告做完了','哪些作業已繳交','如何寫報告','幫我完成作業'),
+    }
+    return {kind:embed(list(samples)) for kind,samples in examples.items()}
+
+
+def classify_scoped_work(text):
+    """Keep scope out of embeddings. Only choose between bounded read operations."""
+    if not available() or len(text)>60 or EXCLUDED.search(text):
+        return None
+    objects = re.findall(r'心得報告|報告|作業|功課', text)
+    if len(objects)!=1 or not re.search(r'哪些|什麼|哪幾份',text):
+        return None
+    # No free text slots for course names, conditions, past tense or mutations.
+    rest = text.replace(objects[0],'')
+    if not re.fullmatch(r'(?:我|還|有|哪些|什麼|哪幾份|的|得|要|需|該|趕|忙|處理|完成|做|完|交|繳|上|出去|截止|到期|呢)+',rest):
+        return None
+    completion = bool(re.search(r'趕|忙|處理|完成|做',rest))
+    submission = bool(re.search(r'交|繳|到期|截止',rest))
+    if completion == submission or not re.search(r'得|要|需|該|截止|到期',rest):
+        return None
+    try:
+        embed, _, _ = encoder()
+        vector = embed([text])[0]
+        ranked = sorted(((float(max(matrix @ vector)),kind)
+                         for kind,matrix in work_prototypes().items()),reverse=True)
+    except Exception:
+        return None
+    (score, label),(second,_) = ranked[:2]
+    if label != ('completion' if completion else 'submission') or not (score>=.78 and score-second>=.045):
+        return None
+    return dict(intent='scoped_due', category=objects[0] if '報告' in objects[0] else '',
+                include_tasks=completion, model='bge-small-zh-v1.5', revision=REVISION,
+                similarity=round(score,4),margin=round(score-second,4))
+
+
 def classify(text):
     text = text.replace("星期", "週")
     if len(text) > 80 or EXCLUDED.search(text):

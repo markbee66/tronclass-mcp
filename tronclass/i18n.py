@@ -22,6 +22,7 @@ EN = {
 
     "本機語意辨識 · MCP 工具 · 免用生成式模型 · 總計 {seconds:.2f} 秒": "Local embeddings · MCP tools · No generative model · Total {seconds:.2f} seconds",
     "本輪免模型，未套用": "No model needed; not applied",
+    "已自動套用，初稿關閉思考，查核維持 low": "Applied automatically. Drafting off, review low",
     "自動模式（需要模型時套用）": "Auto mode (applied if a model is needed)",
     "這個問題需要模型，請先完成連線設定。": "This question requires a model. Complete the connection settings first.",
     "程式直接查詢（未呼叫模型或 MCP）": "Direct program lookup (no model or MCP)",
@@ -38,6 +39,7 @@ EN = {
     "程式直接查詢，未呼叫模型或 MCP · 總計 {seconds:.2f} 秒": "Direct lookup, no model or MCP · Total {seconds:.2f} seconds",
     "思考建議：{level}；{reason}；{applied}": "Thinking advice: {level}; {reason}; {applied}",
     "明確的單項查詢或寒暄": "Explicit single-item lookup or greeting",
+    "單項推理需求": "One reasoning task",
     "一般工作預設低負擔": "Default to minimal effort for routine work",
     "需要多步推理，僅撰寫回答時提高思考程度": "Multi-step reasoning, higher effort only for answer generation",
     "近期失敗診斷": "Recent failure diagnostics",

@@ -1,6 +1,8 @@
 """Structured personal-data edits, gated on the current user's explicit request."""
 import json
 import re
+from datetime import date
+from tronclass.read_request import UNPARSED, extract
 
 from tronclass.llm import ModelError
 from tronclass.planning import IMPORTANCE, STATUSES
@@ -19,20 +21,18 @@ class ClarificationNeeded(ModelError):
         self.candidates = list(candidates)
 
 
-def mutation_requested(question, names=()):
+def mutation_requested(question, names=(), *, scope=UNPARSED):
+    # The date is only needed for parsing standalone callers. The assistant
+    # supplies the scenario's parsed request. Embeddings never authorize edits.
+    if scope is UNPARSED:
+        scope = extract(question, date.today())
+    if scope and scope.lookup:
+        return False
     # Conservative command gate, independent of the model and tool data. Merely
     # mentioning an edit, asking a question or quoting a command is insufficient.
     # Task names are removed first: "完成資料結構練習" names a task, it is not a command.
     for name in sorted({name for name in names if name}, key=len, reverse=True):
         question = question.replace(name, '〔〕')
-    # Whole-question lookup templates only: an interrogative about completion
-    # does not mean "mark complete". Compound commands must keep write guards.
-    lookup = re.sub(r'\s+', '', question).rstrip('？?。！!')
-    if re.fullmatch(
-        r'(?:請(?:問|告訴我|幫我查詢|幫我查)?)?(?:我)?(?:今天|明天|本週|這週|目前)?'
-        r'(?:(?:需要|應該|要|還要)?(?:完成|做|處理)(?:甚麼|什麼|哪些|哪幾份)作業'
-        r'|(?:還)?有(?:甚麼|什麼|哪些|哪幾份)作業(?:需要|應該|要|還要|尚未|還沒|未)?(?:完成|做|處理)?)', lookup):
-        return False
     # "Save it; don't only query" negates a read-only response, not the save command.
     # All actual save negations, quotations and hypotheticals remain subject to the gate below.
     question = re.sub(r'不要只(?:查詢|回答|回覆|說明)', '', question)
@@ -556,7 +556,7 @@ def read_plan_object(text):
     return value
 
 
-def parse_actions(text, question, tools):
+def parse_actions(text, question, tools, *, writes_enabled=True, scope=UNPARSED):
     from jsonschema import Draft202012Validator
     plan=read_plan_object(text)
     actions=plan.get('actions',[]) if isinstance(plan,dict) else []
@@ -564,7 +564,7 @@ def parse_actions(text, question, tools):
         raise ModelError('模型回傳的個人資料操作清單格式無效，未保存。')
     if not actions:
         return []
-    if not mutation_requested(question):
+    if not writes_enabled or not mutation_requested(question, scope=scope):
         raise ModelError('本輪沒有明確的資料修改要求，未執行模型提出的更新。')
     if list(Draft202012Validator(action_schema(tools)).iter_errors(actions)):
         raise ModelError('模型回傳的個人資料更新欄位無效，未保存。')
