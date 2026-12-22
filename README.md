@@ -72,7 +72,7 @@ These are the five KPIs on our A3 poster.
 |---|---|
 | Academic data categories | **19 of 19** available as read-only MCP tools |
 | Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 Dec 2026. Long requests can still time out. |
-| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2: **not measured yet**. The [20](evaluation/cases.acceptance.json) + [14](evaluation/cases.round2.json) questions still need a full run graded by a person. |
+| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2: **25 of 34** questions fully correct with a live model on 23 Dec 2026, graded by AI. The two question sets differ, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
 | MCP tool execution | **40 tools** in use. The five questions in [Usage](#usage) need no language model at all. |
 | Task scheduling efficiency | In the sample scenario, the plan fills **120 of 120** free minutes and lists the tasks that do not fit |
 
@@ -257,12 +257,23 @@ Run the automated tests:
 .venv\Scripts\python.exe -m pytest -q
 ```
 
+### Accuracy with a live model
+
+We asked the real model all 34 evaluation questions once, on 23 December 2026.
+
+| Correct | Partly correct | Wrong | Run error |
+|---|---|---|---|
+| **25** | 3 | 5 | 1 |
+
+The largest cause of errors was our own checker. It blocked three good answers because they also mentioned an old or unrelated date. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [every question and the reasons](docs/live-evaluation-2026-12-23.md).
+
 ### Known limits
 
 - All courses, grades and people are simulated. The app does not log in to TronClass or submit work.
 - The student ID is a setting. It is not a login system.
 - Answers that use a model can take from under a minute to several minutes, and remote services can time out.
 - Lookups without a model understand Chinese only.
+- The program checks can block a correct answer that also mentions an old or unrelated date.
 - The program checks can miss a wrong answer about a non-existent course if its name is in English and the date belongs to another course.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -308,6 +319,7 @@ docs/               Detailed documents
 | [Agent collaboration](docs/agent-collaboration.md) (中文) | Roles, permissions, review rules and logs |
 | [Defect comparisons](docs/defect-comparisons.md) (中文) | Problems before and after each fix |
 | [Verification report](docs/verification-report-2026-12.md) (中文) | Test method, results and remaining work |
+| [Live accuracy run](docs/live-evaluation-2026-12-23.md) | The 34 questions, grades and reasons |
 | [Known issues](docs/known-issues.md) (中文) | Open problems and their history |
 | [Sample data](sample_data/README.md) (中文) | Database tables and data rules |
 
