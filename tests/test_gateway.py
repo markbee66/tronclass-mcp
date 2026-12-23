@@ -118,3 +118,47 @@ def test_sse_can_pass_the_gateway_without_rewriting_tool_events():
 def test_gateway_refuses_missing_or_weak_server_key():
     with pytest.raises(ValueError):
         create_gateway(GatewayConfig(api_key="weak"))
+
+
+@pytest.mark.parametrize("leaves", [True, False])
+def test_the_model_is_stopped_only_when_the_caller_leaves(leaves):
+    """An abandoned question used to run to its end and hold up every question after it."""
+    import asyncio
+    seen = []
+
+    async def upstream(request):
+        seen.append("started")
+        try:
+            await asyncio.sleep(30 if leaves else 0.05)
+        except asyncio.CancelledError:
+            seen.append("stopped")
+            raise
+        seen.append("finished")
+        return httpx.Response(200, json={"choices": []})
+
+    async def run():
+        app = create_gateway(GatewayConfig(api_key=KEY), transport=httpx.MockTransport(upstream))
+        messages = [{"type": "http.request", "body": b"{}", "more_body": False}]
+        sent = []
+
+        async def receive():
+            if messages:
+                return messages.pop()
+            while not (leaves and seen):
+                await asyncio.sleep(0.01)
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+                 "path": "/v1/chat/completions", "raw_path": b"/v1/chat/completions", "query_string": b"", "root_path": "",
+                 "headers": [(b"authorization", AUTH["Authorization"].encode()), (b"content-type", b"application/json")],
+                 "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 11435)}
+        await asyncio.wait_for(app(scope, receive, send), 5)
+        return sent
+
+    sent = asyncio.run(run())
+    assert seen == (["started", "stopped"] if leaves else ["started", "finished"])
+    if not leaves:
+        assert sent[0]["status"] == 200
