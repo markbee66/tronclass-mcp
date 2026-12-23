@@ -331,12 +331,12 @@ System 1 的前三個回答來自期中測試紀錄，最後一個來自期中�
 
 | 姓名 | 學號 | 負責內容 |
 |---|---|---|
-| 李承燁 | _待補_ | 開發前端介面與 Ollama 連線；之後主要負責助理的正確性：證據檢查、寫入驗證、角色追蹤與評估工具，以及配套的測試和文件 |
-| 章朝鈞 | _待補_ | 建立 ZeroTier 連線與 Ollama API 閘道；擴充資料庫與資料查詢；將助理接上 MCP，並加入個人學習規劃 |
-| 蘇琮凱 | _待補_ | 準備模擬課程資料庫；開發多聊天室紀錄、英文介面、Chrome 側邊欄與中文問題直接查詢；以真實模型測試準確率並修正錯誤；撰寫中英文 README |
-| _待補_ | _待補_ | _待補_ |
-| _待補_ | _待補_ | _待補_ |
-| _待補_ | _待補_ | _待補_ |
+| 李承曄 | 413402538 | 開發前端介面與 Ollama 連線；之後主要負責助理的正確性：證據檢查、寫入驗證、角色追蹤與評估工具，以及配套的測試和文件 |
+| 章朝鈞 | 413402502 | 建立 ZeroTier 連線與 Ollama API 閘道；擴充資料庫與資料查詢；將助理接上 MCP，並加入個人學習規劃 |
+| 蘇琮凱 | 413402227 | 準備模擬課程資料庫；開發多聊天室紀錄、英文介面、Chrome 側邊欄與中文問題直接查詢；以真實模型測試準確率並修正錯誤；撰寫中英文 README |
+| 陳思翰 | 411351553 | _待補_ |
+| 何青雲 | 412402476 | _待補_ |
+| 吳中義 | 413401596 | _待補_ |
 
 <p align="right">(<a href="#readme-top">回到頂端</a>)</p>
 
@@ -699,12 +699,12 @@ Each question was asked once per version. The answers were graded by AI against 
 
 | Name | Student ID | Responsibilities |
 |---|---|---|
-| 李承燁 | _To be added_ | Built the front end and the Ollama connection, then focused on answer accuracy: evidence checks, write validation, agent role tracking and evaluation tools, with their tests and documentation |
-| 章朝鈞 | _To be added_ | Set up the ZeroTier connection and Ollama API gateway, extended the database and data lookup, connected the assistant to MCP and added personal planning |
-| 蘇琮凱 | _To be added_ | Prepared the simulated course database; built saved chats, the English interface, the Chrome side panel and direct lookups; ran live accuracy tests and fixed errors; wrote the README |
-| _To be added_ | _To be added_ | _To be added_ |
-| _To be added_ | _To be added_ | _To be added_ |
-| _To be added_ | _To be added_ | _To be added_ |
+| 李承曄 | 413402538 | Built the front end and the Ollama connection, then focused on answer accuracy: evidence checks, write validation, agent role tracking and evaluation tools, with their tests and documentation |
+| 章朝鈞 | 413402502 | Set up the ZeroTier connection and Ollama API gateway, extended the database and data lookup, connected the assistant to MCP and added personal planning |
+| 蘇琮凱 | 413402227 | Prepared the simulated course database; built saved chats, the English interface, the Chrome side panel and direct lookups; ran live accuracy tests and fixed errors; wrote the README |
+| 陳思翰 | 411351553 | _To be added_ |
+| 何青雲 | 412402476 | _To be added_ |
+| 吳中義 | 413401596 | _To be added_ |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
