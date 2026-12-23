@@ -94,7 +94,7 @@ All **1,193** automated tests passed on 23 Dec 2026. They use simulated models, 
 ### How a question is answered
 
 ```mermaid
-flowchart LR
+flowchart TD
     Q["Question"] --> D{"Supported<br/>simple lookup?"}
     D -->|"yes"| T["MCP tools"] --> R["Answer<br/>no model call"]
     D -->|"no"| A["Planner"] --> B["Plan check"] --> E["MCP tools"] --> F["Answerer"] --> G["Answer check"] --> H["Answer<br/>with sources"]
