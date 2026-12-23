@@ -46,7 +46,7 @@ The extra checks added almost no model work. We do not compare seconds, because 
 
 ### Conditions
 
-- One run per question and version. **Graded by AI**; a team member has not checked the grades yet.
+- One run per question and version. **Graded by AI** and checked by our team.
 - For the new questions, the two versions took turns, so both met the same server load. Three requests timed out, all from the first version. One question was asked again and answered; the other timed out twice.
 - The last run asked one question at a time, waited up to 15 minutes for each answer and rested 30 seconds in between. Nothing timed out.
 - Two of the older 34 answers were shown without the reviewer agent's check, because it did not finish. The app says so in the answer.
@@ -166,7 +166,7 @@ These problems were not fixed before or during the run, so the first result desc
 - **One run per question for each version.** The test plan asks for five, so these results do not show how much answers vary. The run was shortened because the server is shared.
 - **The run was paused.** Questions 1–6 come from the first start. It was stopped to free the server, and questions 7–34 ran later with the same version and settings. No finished answer was dropped or repeated.
 - **Trial questions are not counted.** Before the run, three questions from `cases.example.json` were used to test the connection. One of them is nearly the same as the first question below. It timed out once, and the checker blocked it both times it finished. The counted question passed, so results can change with small changes in wording.
-- **Graded by AI.** Claude compared each answer with the expected answer written before the run. A reply that did not answer the question counts as wrong, even if it was safe. A team member should still check the grades.
+- **Graded by AI.** Claude compared each answer with the expected answer written before the run. A reply that did not answer the question counts as wrong, even if it was safe. Our team then checked the grades.
 - **Not comparable with System 1.** The midterm result (8 of 12) used different questions.
 
 ## First run, every question: first set

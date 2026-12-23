@@ -76,7 +76,7 @@
 |---|---|
 | 課程資料種類 | **19 種全部**都有唯讀的 MCP 工具可查 |
 | 遠端 AI 連線 | 已連線。遠端 Ollama 模型在 2026 年 12 月 14 日和 23 日實際回答過問題。處理時間太長時仍可能逾時。 |
-| 資料查詢準確率 | System 1（期中版）：12 題特殊情況答對 8 題。System 2（期末版）：2026 年 12 月 23 日用真實模型測試，由 AI 評分，**24 題新題中有 22 題完全正確**；另一組也用來找問題的舊題，**34 題中有 32 題完全正確**。期中用的是別的題目，兩版不能直接比較。[完整結果](docs/live-evaluation-2026-12-23.md) |
+| 資料查詢準確率 | System 1（期中版）：12 題特殊情況答對 8 題。System 2（期末版）：2026 年 12 月 23 日用真實模型測試，由 AI 評分、組員複查，**24 題新題中有 22 題完全正確**；另一組也用來找問題的舊題，**34 題中有 32 題完全正確**。期中用的是別的題目，兩版不能直接比較。[完整結果](docs/live-evaluation-2026-12-23.md) |
 | MCP 工具執行 | 共 **40 個工具**。[操作示範](#zh-usage)的五個問題完全不需要語言模型。 |
 | 排程效率 | 範例情境中，計畫用滿 **120 分鐘空檔中的 120 分鐘**，並列出排不進去的工作 |
 
@@ -445,7 +445,7 @@ These are the five KPIs on our A3 poster.
 |---|---|
 | Academic data categories | **19 of 19** available as read-only MCP tools |
 | Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 and 23 Dec 2026. Long requests can still time out. |
-| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2, live model, 23 Dec 2026, graded by AI: **22 of 24** new questions fully correct, and **32 of 34** on the older set that we also used to find problems. The midterm used other questions, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
+| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2, live model, 23 Dec 2026, graded by AI and checked by our team: **22 of 24** new questions fully correct, and **32 of 34** on the older set that we also used to find problems. The midterm used other questions, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
 | MCP tool execution | **40 tools** in use. The five questions in [Usage](#usage) need no language model at all. |
 | Task scheduling efficiency | In the sample scenario, the plan fills **120 of 120** free minutes and lists the tasks that do not fit |
 
@@ -677,7 +677,7 @@ We tested with the real model on 23 December 2026, on two sets of questions.
 
 The largest cause of errors was our own checker: it blocked good answers because they also mentioned another date. It now works out what each date is, such as a deadline, a hand-in time or a suggestion.
 
-Each question was asked once per version. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [the runs and the reasons](docs/live-evaluation-2026-12-23.md).
+Each question was asked once per version. The answers were graded by AI against answers written beforehand, and our team checked the grades. See [the runs and the reasons](docs/live-evaluation-2026-12-23.md).
 
 ### Known limits
 
