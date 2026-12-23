@@ -4,8 +4,6 @@
 
 # 📚 TronClass AI Study Assistant
 
-[English](#user-content-english) ｜ [繁體中文](#user-content-chinese)
-
 [![Python][python-shield]][python-url]
 [![MCP][mcp-shield]][mcp-url]
 [![Streamlit][streamlit-shield]][streamlit-url]
@@ -16,9 +14,9 @@
 <!-- Both languages are on this page. The two blocks share a name, so opening one closes the other. -->
 
 <details name="language">
-<summary><b>繁體中文</b></summary>
+<summary><b>🌐 繁體中文</b>（點這裡切換）</summary>
 
-<a id="chinese"></a>
+[🌐 切回 English](#user-content-english)
 
 **以 MCP 為基礎的多代理助理，先查證課程資料，再回答問題。**
 
@@ -356,7 +354,7 @@ docs/               詳細文件
 </details>
 
 <details name="language" open>
-<summary><b>English</b></summary>
+<summary><b>🌐 English</b></summary>
 
 <a id="english"></a>
 
