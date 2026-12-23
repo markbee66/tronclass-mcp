@@ -1,4 +1,5 @@
 """Authenticated, rate-limited forwarding to loopback Ollama. No model policy."""
+import asyncio
 import os
 import secrets
 import time
@@ -44,6 +45,26 @@ def error(status, message, retry_after=None):
     if retry_after:
         headers["Retry-After"] = str(retry_after)
     return JSONResponse({"error": {"message": message}}, status_code=status, headers=headers)
+
+
+async def wait_until_gone(request):
+    # request.is_disconnected() never reports it behind an HTTP middleware, so read the messages themselves.
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def send_while_wanted(client, outgoing, request):
+    """The model's response, or None once the caller has left. Ollama answers one question at a time and
+    stops only when its connection closes, so an abandoned question would hold up everyone after it."""
+    sending = asyncio.ensure_future(client.send(outgoing, stream=True))
+    leaving = asyncio.ensure_future(wait_until_gone(request))
+    try:
+        await asyncio.wait({sending, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        return await sending if sending.done() else None
+    finally:
+        for task in (sending, leaving):
+            task.cancel()
+        await asyncio.gather(sending, leaving, return_exceptions=True)
 
 
 def create_gateway(config=None, *, transport=None, clock=time.monotonic):
@@ -95,9 +116,11 @@ def create_gateway(config=None, *, transport=None, clock=time.monotonic):
         outgoing = client.build_request(request.method, UPSTREAM + request.url.path, content=body,
                                          headers={"Content-Type": "application/json"})
         try:
-            upstream = await client.send(outgoing, stream=True)
+            upstream = await send_while_wanted(client, outgoing, request)
         except httpx.HTTPError:
             return error(502, "Local model connection failed.")
+        if upstream is None:
+            return error(499, "The caller left before the model answered.")
         if upstream.status_code != 200:
             status = upstream.status_code
             await upstream.aclose()

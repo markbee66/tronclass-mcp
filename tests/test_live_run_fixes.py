@@ -191,3 +191,40 @@ def test_a_repeated_claim_of_a_schedule_is_blocked():
 def test_what_counts_as_a_claim_of_a_schedule(answer, found):
     from tronclass.answer_check import schedule_claims
     assert bool(schedule_claims(answer)) == found
+
+
+# ---------------------------------------------------------------- a to-do whose name contains 公告
+
+def with_tasks(*titles):
+    """Evidence of a turn that read the to-dos and no announcements."""
+    records = [dict(task_id=f'P{90 + n}', title=title, deadline=None, status='pending') for n, title in enumerate(titles)]
+    return evidence_facts([dict(tool='personal_tasks', course_id=None, records=records)], [])
+
+
+@pytest.mark.parametrize('answer', [
+    '這個聊天室沒有替「整理社團公告」建立排程。',
+    '沒有把整理社團公告排進今天。',
+    '目前找不到 P90 整理社團公告的投入紀錄。',
+    '整理社團公告沒有排入計畫。',
+    '| P90 | 整理社團公告 | 無 |',
+    '沒有安排「課程公告」（P91）這項待辦。',
+])
+def test_a_task_name_with_the_word_announcement_is_not_a_claim_about_announcements(answer):
+    assert codes(answer, with_tasks('整理社團公告', '課程公告')) == []
+
+
+@pytest.mark.parametrize('answer', [
+    '沒有相關公告。', '公告：無', '目前查無課程公告。',
+    '沒有與「整理社團公告」有關的公告。',                # the name is there, and so is the claim
+    '「整理社團公告」還沒完成，而且這門課沒有公告。',
+    '這門課沒有課程公告。',                              # a to-do has this name, but the words claim more
+])
+def test_a_claim_that_there_are_no_announcements_is_still_found(answer):
+    assert codes(answer, with_tasks('整理社團公告', '課程公告')) == ['unqueried_source']
+
+
+@pytest.mark.review_agent
+def test_a_right_answer_about_a_task_named_after_announcements_is_shown():
+    answer = '沒有。這個聊天室沒有已保存的排程，也沒有為「閱讀課程公告」（P05）建立排程；它已經完成。'
+    result = ask(Scripted([plan(recall_plan_ref=0)], [approve(), approve()], [answer]), 'P05 有排進今天嗎？')
+    assert result.metadata['route'] == 'tools' and result.answer.startswith(answer)

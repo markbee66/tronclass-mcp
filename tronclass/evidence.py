@@ -3,11 +3,16 @@ import re
 import unicodedata
 
 SCHEDULE_WORDS = re.compile(r'截止|延期|延到|更正|改為|改成|改到|繳交|上傳|逾時|期限|時間')
-# An amount after the word is not a number of the assignment: "作業120分鐘", "作業20%".
-AMOUNT = r'\s*(?:分鐘|個?半?(?:小時|鐘頭)|[%％])'
-MENTION = re.compile(rf'(作業|心得報告|lab)\s*([一二三四五六七八九十]+(?![一二三四五六七八九十月]|{AMOUNT})'
+# After the word, an amount, a clock time or a date is not the number of the assignment: "作業120分鐘",
+# "作業三項未繳", "作業五點前", "作業十一月底". "作業三項目" and "作業三週五交" do name assignment three.
+AMOUNT = (r'\s*(?:分鐘|個?半?(?:小時|鐘頭)|[%％]|點(?!名)|[:：]\d\d)|[月百千]|成(?!績)|項(?!目)|份(?!量)|個(?!人)|天(?!氣)|次|篇'
+          r'|題(?![目型])|頁(?![數面])|[週周](?![一二三四五六日天末])')
+# One well-formed numeral. In "作業三一共" and "作業一起交", 一 belongs to the next word.
+ONE_WORD = '一[共起律樣定直般些併切旦]'
+NUMERAL = rf'(?!{ONE_WORD})(?:[二三四五六七八九]?十(?!{ONE_WORD})[一二三四五六七八九]|[二三四五六七八九]?十|[一二三四五六七八九])'
+MENTION = re.compile(rf'(作業|心得報告|lab)\s*({NUMERAL}(?!{AMOUNT})(?=$|{ONE_WORD}|[^一二三四五六七八九十])'
                      rf'|\d+(?!\d|\.\d|\s*[/月]\s*\d|{AMOUNT}))', re.IGNORECASE)
-DESCRIPTIVE = re.compile(r'(?:期中|期末|補交|補充|加分|選做|額外)[\u4e00-\u9fffA-Za-z0-9]{0,12}作業')
+DESCRIPTIVE = re.compile(r'(?:期中|期末|補交|補充|加分|選做|額外)(?:(?![要不沒有嗎交繳是的和跟與及前後完週周])[\u4e00-\u9fffA-Za-z0-9]){0,12}作業')
 QUOTED_NAME = re.compile(r'[「“"]([^」”"\n]{1,60}(?:作業|報告))[」”"]')
 
 
@@ -78,13 +83,13 @@ def unmatched_mentions(question, entities):
     return missing
 
 
-COURSE_ITEM = re.compile(r'^(?P<name>[\u4e00-\u9fff]{2,12}?)(?:這門課程?|這堂課|課程)?的?'
+COURSE_ITEM = re.compile(r'^(?P<name>[\u4e00-\u9fff]{2,12}?)(?:這門課程?|這堂課|課程|課)?的?'
                          r'(?:作業|心得報告|期末報告|期中報告|報告|期中考|期末考|小考|考試|成績)')
 LEADING_WORDS = re.compile(r'^(?:你好|您好|請問|請|麻煩|幫我|我想知道|我想問|我想查|想問|想知道|告訴我|查詢|查一下|查|列出|'
                            r'我記得|聽說|那麼|那|還有|以及|我的|我)')
 NOT_A_COURSE = re.compile(r'[這那哪每各的是把嗎沒未已幾週周]|所有|全部|整個|今天|明天|昨天|本月|下個|上次|下次|最近|最新|最後|最終|'
                           r'目前|現在|小組|個人|分組|其他|其它|重要|需要|有沒有|還有|有哪|有什麼|有保存|什麼|多少|'
-                          r'完成|繳交|補交|遲交|加分|選做|額外|課程|課堂|平時|到期|截止|公布|登錄|系統|學期|期中|期末')
+                          r'完成|繳交|補交|遲交|加分|選做|額外|課|必修|選修|門|老師|們|禮拜|線上|之後|版|平時|到期|截止|公布|登錄|系統|學期|期中|期末')
 
 
 def unknown_course_names(question, entities):

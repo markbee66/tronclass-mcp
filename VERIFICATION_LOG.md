@@ -111,14 +111,14 @@ We found this gap while writing this log: our first replay showed that the progr
 ## 3. Other evidence
 
 - **Live model check, 14 December 2026.** In a small manual session with a real model, System 2 gave the correct 13:40 deadline for Statistics assignment 3 and correctly calculated 27.5 points for Web Programming. It also declined to invent a date for Lab 9, which does not exist. The questions were not worded exactly as in the midterm test, and the server's model may have changed, so this is not a controlled comparison.
-- **Live accuracy runs, 23 December 2026.** With a real model, System 2 first answered 25 of 34 questions fully correctly. After we fixed the problems, it answered 31, with 2 partly correct and 1 wrong. The same questions were used to find the problems, so new questions may score lower. See [the full result](docs/live-evaluation-2026-12-23.md).
+- **Live accuracy runs, 23 December 2026.** We wrote 25 new questions and their expected answers before the run. Of the 24 that both versions answered, the first version got 19 right and the improved one 22. On the 34 older questions, which we also used to find problems, the result went from 25 to 32, with 2 partly correct. The answers were graded by AI. See the [runs and reasons](docs/live-evaluation-2026-12-23.md).
 - **Automated tests.** [tests/test_replay_system1.py](tests/test_replay_system1.py) repeats the replays above and fails if the behaviour changes.
 - **Later defects.** Problems found while building System 2, such as losing track of an assignment in a follow-up question, are in [defect comparisons](docs/defect-comparisons.md) (中文).
 
 ## 4. What is still open
 
 - **Unknown course names in English.** The program cannot tell an unknown English name from a translated course name. It still rejects invented dates, but a real date taken from another course can pass. Only the reviewer agent could notice that.
-- **The checks can still be too strict.** In the final live run, one good answer was blocked because the task's title contains 公告 (announcement).
+- **The checks can still be wrong on new wording.** On test sentences not used for the first fixes, they blocked 6.5% of true ones and missed 15.5% of false ones. We fixed those cases, but have no newer independent figure.
 - **Accuracy rests on one run per version.** The answers were graded by AI. The planned five runs and a check by a team member are still open.
 - **Checks cover dates and scores.** Other statements depend on the reviewer agent, which is also a language model.
 - **Speed.** Extra checks mean extra model requests. Some live answers took more than two minutes.
