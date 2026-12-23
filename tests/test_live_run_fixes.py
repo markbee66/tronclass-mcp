@@ -160,3 +160,34 @@ def test_a_date_the_student_gave_still_limits_the_workload():
     result = ask(model, '10/31 結束前的工作為什麼算 75 分鐘？')
     overview = next(row for row in result.metadata['tool_results'] if row['tool'] == 'workload_overview')
     assert 'P02' not in {task['task_id'] for task in overview['tasks']}
+
+
+# The second live run answered "有" (yes, it is scheduled) for a task that was only due that day.
+CLAIM = '有，P05 今天的截止時間是 18:00，狀態是已完成。'
+HONEST = '這個聊天室沒有排程紀錄，無法說 P05 有沒有排入。P05 目前已完成，不會再安排。'
+
+
+@pytest.mark.review_agent
+def test_a_task_is_not_called_scheduled_when_no_plan_was_saved():
+    model = Scripted([plan(recall_plan_ref=0)], [approve()], [CLAIM, HONEST])
+    result = ask(model, 'P05 有排進今天嗎？')
+    assert result.answer.startswith(HONEST)
+    assert '沒有已保存的排程' in model.requests[model.kinds.index('answer')][0]['content']
+
+
+@pytest.mark.review_agent
+def test_a_repeated_claim_of_a_schedule_is_blocked():
+    model = Scripted([plan(recall_plan_ref=0)], [approve()], [CLAIM, 'P05 已排入今天的計畫。'])
+    result = ask(model, 'P05 有排進今天嗎？')
+    assert result.metadata['route'] == 'evidence_blocked' and '沒有已保存的排程' in result.answer
+
+
+@pytest.mark.parametrize('answer,found', [
+    ('有，今天 18:00 截止。', True), ('是的，P05 今天有排。', True), ('P05 已經排進今天了。', True),
+    ('P05 今天有排入。', True), ('**有**，P05 在今天。', True),
+    ('沒有排入，P05 已完成。', False), ('P05 沒有被排進今天的計畫。', False), ('不是。排進去不代表完成。', False),
+    ('無法確認 P05 是否已排入。', False), ('目前沒有紀錄顯示 P05 已排入。', False), ('有一項待辦 P05，已完成。', False),
+])
+def test_what_counts_as_a_claim_of_a_schedule(answer, found):
+    from tronclass.answer_check import schedule_claims
+    assert bool(schedule_claims(answer)) == found

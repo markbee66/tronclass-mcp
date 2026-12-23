@@ -291,6 +291,20 @@ def unknown_claims(answer, names, facts, reported=()):
     return findings
 
 
+SCHEDULED = re.compile(r'^[\s*]*(?:有|是的?|對)[\s*]*[，,。！!]|(?:已經?|有)(?:被)?(?:排入|排進|安排|排(?![程序除]))')
+NOT_SCHEDULED = re.compile(r'沒|未|無|不|是否|有沒有|[嗎？?]')
+
+
+def schedule_claims(answer):
+    """Statements that a task is in a plan, for a turn that has no plan at all."""
+    for _, sentence in sentences(answer):
+        for clause in re.split(r'(?<=[，,；;])', normalize(sentence)):
+            if SCHEDULED.search(clause) and not NOT_SCHEDULED.search(clause):
+                return [dict(code='unsupported_schedule', entity=None, source='program', revisable=True,
+                             detail='回答說這項待辦已排入計畫，但此聊天室沒有已保存的排程。截止日和狀態都不代表已排入。')]
+    return []
+
+
 def check_answer(answer, facts, unmatched=(), unknown_courses=()):
     """Findings for one written answer; an empty list means nothing contradicted the evidence."""
     from tronclass.homework_facts import check_homework_counts

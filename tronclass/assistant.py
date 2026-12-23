@@ -26,7 +26,7 @@ from tronclass.evidence import (call_evidence, evidence_notice, failure_answer, 
                                 unknown_course_names, unmatched_mentions)
 from tronclass.plan_recall import ambiguous_answer, asks_about_task, plan_index, program_recall, recall_answer, validate_saved_plans
 from tronclass.agents import Progress, RoleGateway, Trace, role_seconds
-from tronclass.answer_check import (blocked_answer, check_answer, evidence_facts, insufficient_answer, known_days,
+from tronclass.answer_check import (blocked_answer, check_answer, schedule_claims, evidence_facts, insufficient_answer, known_days,
                                     reply_findings)
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded, action_schema, check_actions,
                                       clarification_answer, mutation_requested, parse_actions, saved_update_receipt,
@@ -620,6 +620,10 @@ class CourseAssistant(System1Assistant):
 
         if adopted['ignored_dates']:
             execution_context['ignored_tool_dates'] = adopted['ignored_dates']
+        if adopted['from_record']:
+            execution_context['no_saved_plan'] = (
+                '此聊天室沒有已保存的排程，本輪也沒有排程。不可說待辦已排入或曾經排入；截止日不是排程。'
+                '說明沒有排程紀錄，再依待辦保存的狀態回答：已完成的不會再安排，排程也不代表完成。')
         calls, answer = adopted['calls'], adopted['reply']
         show_identifiers, recall_ref, actions = adopted['show_identifiers'], adopted['recall_ref'], adopted['actions']
         try:
@@ -798,8 +802,12 @@ class CourseAssistant(System1Assistant):
                                                                    if message['role'] == 'user'))
             facts['known_days'] = facts['student_days'] | known_days(context)
             missing_courses = [name for name in unknown_courses if name not in context]
+
+            def check_text(text):
+                return check_answer(text, facts, unmatched, missing_courses) + (
+                    schedule_claims(text) if adopted['from_record'] else [])
             began = time.perf_counter()
-            problems = check_answer(answer, facts, unmatched, missing_courses)
+            problems = check_text(answer)
             trace.record('answer_checker', 'check', seconds=time.perf_counter() - began,
                          summary={'findings': [item['code'] for item in problems]})
             first = handoffs.add('answer', 1, 'answerer', input_value=answer_messages, output=answer,
@@ -822,7 +830,7 @@ class CourseAssistant(System1Assistant):
                 revised_problems = []
                 if revised_completion is not None:
                     began = time.perf_counter()
-                    revised_problems = check_answer(revised_completion.text, facts, unmatched, missing_courses)
+                    revised_problems = check_text(revised_completion.text)
                     trace.record('answer_checker', 'recheck', seconds=time.perf_counter() - began,
                                  summary={'findings': [item['code'] for item in revised_problems]})
                 failure = f'修正失敗（{problem}）' if problem else '修正版仍與證據不一致'
