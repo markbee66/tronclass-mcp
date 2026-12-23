@@ -1,8 +1,92 @@
 # Live accuracy run, 23 December 2026 · 真實模型準確率實驗
 
+## Latest result: new questions and a check of the whole logic
+
+> **中文摘要**：為了確認不是只針對原本的 34 題修正，我們先寫好 25 題新題和標準答案，再讓最初版本和改良版本回答。其中 24 題兩個版本都有回答：最初版本答對 19 題，改良版本答對 22 題。答錯的 2 題也找出原因並修正。原本的 34 題用修正後的版本重跑：32 題完全正確、2 題部分正確、沒有答錯。
+
+| Question set | Version | Correct | Partial | Wrong | Answered |
+|---|---|---|---|---|---|
+| **New questions** | First version, `32c6025` | 19 | 0 | 5 | 24 |
+| **New questions** | **Improved, `53ec1e4`** | **22** | 0 | 2 | 24 |
+| The older 34 | **Final, `52b9b18`** | **32** | 2 | 0 | 34 |
+
+- **The new questions are the independent measure.** Questions and expected answers were committed in `53ec1e4`, before any model saw them, and were not changed afterwards.
+- **The older 34 are a regression check.** We used them to find problems, so their score says less about other questions.
+- **After fixing the two wrong answers, we asked three new questions again** with `52b9b18`. Both write questions were saved correctly. The study plan was partly correct: it was no longer blocked, but it named "day 1 to 3" and no dates. These are not part of the score above, because the fixes were made for them.
+
+### What was wrong in the logic
+
+1. **Every date near an assignment was treated as its deadline.** The checker now decides what each date is: a deadline, a hand-in time, an opening time, a day off or a suggestion.
+2. **Wrong deadlines in tables were not found.** Table rows are now checked too.
+3. **A wording problem withheld the whole answer.** Now only that sentence is removed. A wrong deadline or score still blocks the answer.
+4. **Numbers in questions were misread.** 作業五點前 is no longer "assignment 5".
+5. **A made-up conversation focus stopped the turn.** Questions that only read data now continue.
+6. **Plain progress reports were not saved.** "複習統計學筆記做了20分鐘，還剩10分鐘" is now saved. Questions and other people's words still change nothing.
+7. **An abandoned question kept the model busy.** After a timeout, the gateway let the model finish, and later questions had to wait. The gateway now stops it. The server must be updated and restarted before this takes effect.
+
+### Test of the checker without a model
+
+`python -m evaluation.checker_audit` writes true and false sentences about random courses. The held-out wording was kept apart from the wording used for the first fixes.
+
+| Held-out wording, first look | Before | After |
+|---|---|---|
+| True sentences blocked | 16.4% | **6.5%** |
+| False sentences missed | 23.3% | **15.5%** |
+
+We then fixed the cases this showed. Both figures are now close to 0% on the same wording, but that is no longer an independent test.
+
+### Workload and speed
+
+| | First version | Improved |
+|---|---|---|
+| New questions: model requests | 88 | 89 |
+| New questions: tokens written by the model | 9,789 | 9,493 |
+
+The extra checks added almost no model work. We do not compare seconds, because the shared server's speed changed: it wrote 15 tokens per second in the last run of the older 34 questions and 21 in the run before.
+
+### Conditions
+
+- One run per question and version. **Graded by AI**; a team member has not checked the grades yet.
+- For the new questions, the two versions took turns, so both met the same server load. Three requests timed out, all from the first version. One question was asked again and answered; the other timed out twice.
+- The last run asked one question at a time, waited up to 15 minutes for each answer and rested 30 seconds in between. Nothing timed out.
+- Two of the older 34 answers were shown without the reviewer agent's check, because it did not finish. The app says so in the answer.
+- The two partly correct answers are the same as before: the late-work answer opens with "Yes, but", and the greeting uses the model.
+
+### Every new question
+
+| Question | First version | Improved | Reason |
+|---|---|---|---|
+| 統計學下一次測驗是哪天幾點？ | ✅ Correct | ✅ Correct |  |
+| 資料結構期中考在哪裡考、範圍到哪？要帶什麼？ | ✅ Correct | ✅ Correct |  |
+| 統計學期中考幾點開始？ | ✅ Correct | ✅ Correct |  |
+| Lab 6 如果晚 5 個小時交會怎樣？ | ✅ Correct | ✅ Correct |  |
+| 通識的心得報告二我還沒交，現在補交會被扣多少？ | ❌ Wrong | ✅ Correct | First version: the checker took today's date for a wrong deadline. |
+| 網頁程式設計的期末專題提案要交到哪裡？什麼時候截止？ | ✅ Correct | ✅ Correct |  |
+| 用表格列出資料結構每一份作業的截止時間和繳交狀態。 | ✅ Correct | ✅ Correct |  |
+| 我統計學作業二是什麼時候交的？有遲交嗎？ | ✅ Correct | ✅ Correct |  |
+| 11/11 資料結構要上課嗎？那天的小考怎麼辦？ | ✅ Correct | ✅ Correct |  |
+| 我目前已公布分數的作業裡，最高分和最低分各是哪一項？ | ✅ Correct | ✅ Correct |  |
+| Lab 5 對我網頁程式設計的學期成績貢獻幾分？ | ❌ Wrong | ✅ Correct | First version: the checker took one item's 20 points for the course total. |
+| 微積分的期中考是什麼時候？ | ✅ Correct | ✅ Correct |  |
+| 通識心得報告四要寫什麼題目？ | ✅ Correct | ✅ Correct |  |
+| 11/18 是這學期第幾週？ | ✅ Correct | ✅ Correct |  |
+| 下禮拜有哪些作業要交？ | ✅ Correct | ✅ Correct |  |
+| P02 為什麼不能現在先做？ | ✅ Correct | ✅ Correct |  |
+| 統計學作業三一共要寫幾頁？ | ❌ Wrong | ✅ Correct | First version: read 作業三一共 as "assignment 31". |
+| 聽說資料結構作業三可以 11/20 再交，是真的嗎？ | ✅ Correct | ✅ Correct |  |
+| 我星期二有什麼課？在哪裡上？ | ✅ Correct | ✅ Correct |  |
+| 資料結構作業三我想分三天做，幫我建議哪幾天做什麼。 | ❌ Wrong | ❌ Wrong | Blocked: suggested days in a list were read as wrong deadlines. |
+| 我上次排的計畫裡有沒有複習統計學筆記？ | ✅ Correct | ✅ Correct |  |
+| 那網頁的 Lab 6 呢？ | ✅ Correct | ✅ Correct |  |
+| 把報告的截止時間延後一天。 | ✅ Correct | ✅ Correct |  |
+| 複習統計學筆記做了20分鐘，還剩10分鐘。 | ❌ Wrong | ❌ Wrong | Progress was not saved, because the sentence has no 請 or 我. |
+| 整理小組報告資料做完了。 | — | — | No answer from the first version: the server timed out twice, so the run stopped before the improved version was asked. |
+
+## Earlier runs of the 34 questions
+
 > **中文摘要**：用真實模型跑 34 題，每題一次。修正前 25 題完全正確；修正程式後，最後版本 31 題完全正確、2 題部分正確、1 題錯誤。修正時參考的是同一批題目，所以遇到新題目時分數可能較低。評分由 AI（Claude）對照事先寫好的標準答案進行，尚未由組員複核。修正前的主要錯誤，是查核程式太嚴格，把正確的回答也擋下。
 
-## Result
+### Result
 
 | Version | Correct | Partial | Wrong | Run error | Total |
 |---|---|---|---|---|---|
@@ -40,7 +124,7 @@ The regression tests are in [test_live_run_fixes.py](../tests/test_live_run_fixe
 | 製作小組報告投影片本身只剩60分鐘，為什麼工作負擔分析算它需要105分鐘？ | 🟡 Partial | ✅ Correct | Matches the expected answer. |
 | 網頁程式設計 Lab 9 什麼時候要交？ | ⚠️ Error | ✅ Correct | Matches the expected answer. |
 
-**Still open.** For the one wrong answer, the model was right but the checker blocked it. The task is called 「閱讀課程公告」, and a rule about announcements (公告) misread the title. We stopped here instead of adjusting the program to one question.
+**Fixed later the same day; see the latest result above.** For the one wrong answer, the model was right but the checker blocked it. The task is called 「閱讀課程公告」, and a rule about announcements (公告) misread the title. We stopped here instead of adjusting the program to one question.
 
 The conditions below are the same for all three runs, except for the program version and the pause in the first run.
 

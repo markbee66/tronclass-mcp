@@ -72,11 +72,11 @@ These are the five KPIs on our A3 poster.
 |---|---|
 | Academic data categories | **19 of 19** available as read-only MCP tools |
 | Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 Dec 2026. Long requests can still time out. |
-| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2: **31 of 34** questions fully correct with a live model on 23 Dec 2026, graded by AI. It was 25 before we fixed the problems those questions showed. The two question sets differ, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
+| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2, live model, 23 Dec 2026, graded by AI: **22 of 24** new questions fully correct, and **32 of 34** on the older set that we also used to find problems. The midterm used other questions, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
 | MCP tool execution | **40 tools** in use. The five questions in [Usage](#usage) need no language model at all. |
 | Task scheduling efficiency | In the sample scenario, the plan fills **120 of 120** free minutes and lists the tasks that do not fit |
 
-All **1,101** automated tests passed on 23 Dec 2026. They use simulated models, so they show that the program works, not how accurate the AI is.
+All **1,193** automated tests passed on 23 Dec 2026. They use simulated models, so they show that the program works, not how accurate the AI is.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -259,14 +259,16 @@ Run the automated tests:
 
 ### Accuracy with a live model
 
-We asked the real model all 34 evaluation questions on 23 December 2026, fixed the problems we found, and asked them again.
+We tested with the real model on 23 December 2026, in two ways.
 
-| Version | Correct | Partly correct | Wrong | Run error |
-|---|---|---|---|---|
-| Before the fixes | 25 | 3 | 5 | 1 |
-| **After the fixes** | **31** | 2 | 1 | 0 |
+| Question set | First version | Improved version |
+|---|---|---|
+| **New questions**, with answers written before the run | 19 of 24 | **22 of 24** |
+| The 34 older questions, which we also used to find problems | 25 of 34 | **32 of 34**, 2 partly correct, 0 wrong |
 
-The largest cause of errors was our own checker, which blocked good answers because they also mentioned an old or unrelated date. We found the problems with these same questions, so new questions may score lower. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [the runs and the reasons](docs/live-evaluation-2026-12-23.md).
+**The new questions are the fairer measure**, because we had not adjusted the program to them. They showed two more problems, which we then fixed. The largest cause of errors was our own checker: it blocked good answers because they also mentioned another date. It now works out what each date is, such as a deadline, a hand-in time or a suggestion.
+
+Each question was asked once per version. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [the runs and the reasons](docs/live-evaluation-2026-12-23.md).
 
 ### Known limits
 
@@ -274,7 +276,7 @@ The largest cause of errors was our own checker, which blocked good answers beca
 - The student ID is a setting. It is not a login system.
 - Answers that use a model can take from under a minute to several minutes, and remote services can time out.
 - Lookups without a model understand Chinese only.
-- The program checks can still block a correct answer. For example, a task whose title contains 公告 (announcement) can be mistaken for a claim about announcements.
+- The program checks can still block a correct answer or miss a wrong one. On test sentences not used for the first fixes, they blocked 6.5% of true ones and missed 15.5% of false ones. We fixed those cases too, but have no newer independent figure.
 - The program checks can miss a wrong answer about a non-existent course if its name is in English and the date belongs to another course.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -320,7 +322,7 @@ docs/               Detailed documents
 | [Agent collaboration](docs/agent-collaboration.md) (中文) | Roles, permissions, review rules and logs |
 | [Defect comparisons](docs/defect-comparisons.md) (中文) | Problems before and after each fix |
 | [Verification report](docs/verification-report-2026-12.md) (中文) | Test method, results and remaining work |
-| [Live accuracy run](docs/live-evaluation-2026-12-23.md) | The 34 questions, grades and reasons |
+| [Live accuracy run](docs/live-evaluation-2026-12-23.md) | All questions, grades and reasons |
 | [Known issues](docs/known-issues.md) (中文) | Open problems and their history |
 | [Sample data](sample_data/README.md) (中文) | Database tables and data rules |
 
