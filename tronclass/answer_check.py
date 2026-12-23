@@ -16,6 +16,15 @@ from tronclass.write_request import (CLOCK, TIME, compact_map, date_statements, 
 
 DEADLINE_CONTEXT = re.compile(r'截止|期限|到期|延到|延期|延後|改為|改成|改到|繳交|上傳|前交|交到|逾時|due|deadline', re.I)
 HISTORICAL = re.compile(r'原本|原訂|原先|原定|原來|原始|原欄位|舊|不是|更正前|先前|之前|已被|取代|而非')
+# "11/13 23:59（已被更正）": said after the date. "已更正" alone could mean the corrected value.
+SUPERSEDED_AFTER = re.compile(r'[\s*_]*[（(，,]?[\s*_]*(?:已被|已失效|已取代|不再適用|已作廢)')
+AFFIRMED = re.compile(r'有效|為準|正確|最終|最後|現行|更正|改為|改成|改到|提前')
+CLAIMED = re.compile(r'有效|為準|正確|現行|應為|應以')
+RELIED_ON = re.compile(r'(?:依|依據|根據|按照?|據)\s*(?:公告|通知)?\s*[「『"“《]?\s*$')
+FIELD_LABEL = re.compile(r'原始|(?:系統|作業|清單)欄位')
+# "今天是 10/31" states the day; "今天是 10/31 截止" states a deadline.
+TODAY_IS = re.compile(r'(?:今天|今日|現在|目前)(?:日期|時間)?[\s*|]*(?:是|為|[:：])[\s*|]*$')
+DUE_AFTER = re.compile(r'[\s*]*(?:[（(][^）)]*[）)])?[\s*]*(?:之?前)?\s*(?:截止|到期|要交|繳交|前交)')
 TOTAL_WORDS = re.compile(r'總成績|目前成績|目前得分|目前分數|累計|實得|已得|加權後|加權總|合計|總計|學期成績')
 GRADE_WORDS = re.compile(r'成績|分數|得分|配分|分項|貢獻|加權|實得|累計')
 HYPOTHETICAL = re.compile(r'若|如果|假設|假如|要達到|需要|至少|才能|滿分|及格')
@@ -174,7 +183,12 @@ def evidence_facts(tool_results, courses=(), entities=()):
                                                     title=entity['title'])
     notices = list(announcements.values())
     deadlines = {key: deadline_facts(row, notices) for key, row in assignments.items()}
-    return dict(announcement_query=bool(announcements) or any(
+    aliases = [compact(name) for item in deadlines.values() for name in (item['short'], item['title'])]
+    # A to-do that carries an assignment's name is about that assignment, so it is not told apart here.
+    tasks = [dict(names=[compact(row['title']), compact(row['task_id'])], due=stored_moment(row['deadline']))
+             for result in tool_results if result.get('tool') == 'personal_tasks' for row in result.get('records', [])
+             if row.get('deadline') and not any(alias and alias in compact(row['title']) for alias in aliases)]
+    return dict(tasks=tasks, announcement_query=bool(announcements) or any(
                     r.get('tool')=='announcements' or 'official_announcements' in r for r in tool_results),
                 deadlines={key: facts for key, facts in deadlines.items() if facts['sources']},
                 assignments=deadlines, grades=grade_facts(tool_results, courses),
@@ -301,10 +315,12 @@ def check_answer(answer, facts, unmatched=(), unknown_courses=()):
         name = item['mention'].removeprefix(facts['course_names'].get(item.get('course_id'), ''))
         numbered = MENTION.search(name)
         missing.append((item['mention'], compact(numbered.group(0) if numbered else name)))
-    context_assignments, context_course, paragraph = [], None, None
+    task_aliases = [(n, name) for n, task in enumerate(facts.get('tasks', ())) for name in task['names']]
+    affirmed = affirmed_deadlines(answer, facts)
+    context_assignments, context_course, context_task, paragraph = [], None, None, None
     for number, sentence in sentences(answer):
         if number != paragraph:
-            context_assignments, context_course, paragraph = [], None, number
+            context_assignments, context_course, context_task, paragraph = [], None, None, number
         text = normalize(sentence)
         if not facts.get('announcement_query') and '公告' in text:
             plain = re.sub(r'[|*\s：:]', '', text)
@@ -329,7 +345,14 @@ def check_answer(answer, facts, unmatched=(), unknown_courses=()):
         mentions = sorted(mentions + [(position, set()) for position, _ in name_positions(sentence, missing)],
                           key=lambda mention: mention[0])
         dates = date_statements(text)
-        findings += deadline_findings(text, dates, mentions, context_assignments, facts)
+        named_tasks = name_positions(sentence, task_aliases)
+        # A date right after a to-do's name that is that to-do's own deadline says nothing about an assignment.
+        others = [item for item in dates if not own_task_date(item, named_tasks, mentions, context_task, facts)]
+        findings += deadline_findings(text, others, mentions, context_assignments, facts, affirmed)
+        if named_tasks and (not mentions or named_tasks[-1][0] > mentions[-1][0]):
+            context_task = named_tasks[-1][1]
+        elif mentions:
+            context_task = None
         if mentions:
             context_assignments = sorted(mentions[-1][1])
         findings += grade_findings(text, courses_here or ([context_course] if context_course else []), facts)
@@ -350,8 +373,51 @@ def check_answer(answer, facts, unmatched=(), unknown_courses=()):
     return unique
 
 
-def deadline_findings(text, dates, mentions, inherited, facts):
+def own_task_date(date, named_tasks, mentions, inherited, facts):
+    stated, start, _ = date
+    before = [(position, key) for position, key in named_tasks if position < start]
+    if before:
+        nearest = before[-1]
+        if any(nearest[0] < position < start for position, _ in mentions):
+            return False
+        key = nearest[1]
+    elif mentions or inherited is None:
+        return False
+    else:
+        key = inherited
+    return same_moment(stated, facts['tasks'][key]['due'])
+
+
+def affirmed_deadlines(answer, facts):
+    """Assignments whose deadline in force the answer states as such, with its time."""
+    found = set()
+    for _, sentence in sentences(answer):
+        text = normalize(sentence)
+        if not AFFIRMED.search(text):
+            continue
+        for stated, _, _ in date_statements(text):
+            found |= {key for key, item in facts['deadlines'].items() if item['effective'] and any(
+                same_moment(stated, date) and (stated[3] is not None or date[3] is None)
+                for date in item['effective']['dates'])}
+    return found
+
+
+def told_as_history(text, start, source):
+    """The sentence names the superseded source before the date and does not rely on it."""
+    before = text[:start]
+    if CLAIMED.search(text):
+        return False
+    if source['kind'] == 'field':
+        return bool(FIELD_LABEL.search(before))
+    named = [match.start() for match in re.finditer(
+        rf'(?<![A-Za-z0-9]){re.escape(source["id"])}(?![A-Za-z0-9])'
+        rf'|[「『"“《]\s*{re.escape(normalize(source["title"]))}', before)]
+    return bool(named) and not any(RELIED_ON.search(before[:position]) for position in named)
+
+
+def deadline_findings(text, dates, mentions, inherited, facts, affirmed=frozenset()):
     bound = []
+    ends = {start: end for _, start, end in dates}
     for stated, start, _ in dates:
         before = [keys for position, keys in mentions if position < start]
         after = [keys for position, keys in mentions if position >= start]
@@ -370,11 +436,16 @@ def deadline_findings(text, dates, mentions, inherited, facts):
             continue
         superseded = [(item, source) for item in items for source in item['sources']
                       if source is not item['effective'] and any(same_moment(stated, date) for date in source['dates'])]
+        if superseded and (SUPERSEDED_AFTER.match(text, ends[start]) or all(
+                item['assignment_id'] in affirmed and told_as_history(text, start, source) for item, source in superseded)):
+            continue
         if superseded:
             item, source = superseded[0]
             findings.append(dict(code='outdated_deadline', entity=item['assignment_id'], stated=describe_date(stated),
                                  detail=f'「{item["title"]}」寫成 {describe_date(stated)}，這是{source_label(source)}的期限，'
                                         f'已被更正；有效期限為 {effective_text(item)}。'))
+        elif TODAY_IS.search(text[:start]) and not DUE_AFTER.match(text, ends[start]):
+            continue
         elif DEADLINE_CONTEXT.search(text) and not any(
                 same_moment(stated, known) for item in items for known in item['known']):
             item = items[0]

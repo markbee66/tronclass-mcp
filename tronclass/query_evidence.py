@@ -8,6 +8,7 @@ from tronclass.write_request import DATE
 
 QUOTES = re.compile(r'「([^」]+)」|“([^”]+)”|"([^"\n]+)"|`([^`\n]+)`')
 PERIOD = re.compile(r'這[週周]|本[週周]|今天|今日|明天|明日|未來\s*[7七]\s*天|接下來\s*[7七]\s*天')
+NAMES_A_TIME = re.compile(r'[今明昨週周月日號天]|星期|禮拜|截止|到期|[以之]前|\d\s*[/-]\s*\d')
 COMPOUND = re.compile(r'順便|另外|以及|還有|為什麼|怎麼|如何|解釋|比較|影響|剩餘|投入|工時')
 
 

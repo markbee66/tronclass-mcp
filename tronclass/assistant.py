@@ -21,10 +21,10 @@ from tronclass.plan_response import render_plan
 from tronclass.task_presentation import task_labels
 from tronclass.workload_view import render_workload
 from tronclass.learning_profile import profile_request_values
-from tronclass.query_evidence import workload_period, quoted_notice, render_quoted_notice, render_task_status
+from tronclass.query_evidence import NAMES_A_TIME, workload_period, quoted_notice, render_quoted_notice, render_task_status
 from tronclass.evidence import (call_evidence, evidence_notice, failure_answer, matched_mentions,
                                 unknown_course_names, unmatched_mentions)
-from tronclass.plan_recall import ambiguous_answer, plan_index, program_recall, recall_answer, validate_saved_plans
+from tronclass.plan_recall import ambiguous_answer, asks_about_task, plan_index, program_recall, recall_answer, validate_saved_plans
 from tronclass.agents import Progress, RoleGateway, Trace, role_seconds
 from tronclass.answer_check import (blocked_answer, check_answer, evidence_facts, insufficient_answer, known_days,
                                     reply_findings)
@@ -492,8 +492,16 @@ class CourseAssistant(System1Assistant):
                     with suppress(ModelError):  # the refusal itself is the message to show
                         await log_denied(proposed, str(exc))
                 raise
+            recall_ref = plan.get('recall_plan_ref')
+            # No plan was saved, and the question is about one task: read its record instead of only
+            # saying that there is no earlier plan.
+            from_record = (recall_ref is not None and not request.saved_plans and not calls and not actions
+                           and 'personal_tasks' in available_tools and asks_about_task(request.question, entities))
+            if from_record:
+                calls, reply, recall_ref = [{'tool': 'personal_tasks', 'course_id': None}], '', None
             return dict(text=text, calls=calls, reply=reply, plan=plan, actions=actions, ignored_dates=ignored_dates,
-                        show_identifiers=plan.get('show_identifiers', False), recall_ref=plan.get('recall_plan_ref'))
+                        show_identifiers=plan.get('show_identifiers', False), recall_ref=recall_ref,
+                        from_record=from_record)
 
         unmatched = unmatched_mentions(request.question, entities)
         unknown_courses = unknown_course_names(request.question, entities)
@@ -550,7 +558,8 @@ class CourseAssistant(System1Assistant):
         if findings and all(item['code'] == 'unsupported_reply' and item['revisable'] for item in findings):
             review_policy['plan'] = {'required': False, 'reason': 'program_rejection'}
         needs_student = any(not item['revisable'] for item in findings)
-        decided = needs_student or recall_decision is not None or (missing_only and not original['actions'])
+        decided = (needs_student or recall_decision is not None or original['from_record']
+                   or (missing_only and not original['actions']))
         verified_list = None
         if (self.settings.direct_course_queries and not decided and not findings and not original['actions']
                 and editable_state is None and not original['reply'] and not original['ignored_dates']
@@ -569,6 +578,7 @@ class CourseAssistant(System1Assistant):
         if decided:
             first.update(decision='clarification' if needs_student else 'program_decided',
                          reason='有只能由使用者決定的問題（對象不明或同名待辦），不交回修正，直接詢問。' if needs_student
+                         else '聊天室沒有排程紀錄，問題問的是一項待辦；由程式改查該待辦的紀錄。' if original['from_record']
                          else '回顧先前排程或查無資料，由程式依問題直接處理，不交給查核代理。')
         elif findings or agent:
             revision_input = revision_messages(messages, completion.text, findings + agent, PLAN_REVISION)
@@ -612,7 +622,13 @@ class CourseAssistant(System1Assistant):
             execution_context['ignored_tool_dates'] = adopted['ignored_dates']
         calls, answer = adopted['calls'], adopted['reply']
         show_identifiers, recall_ref, actions = adopted['show_identifiers'], adopted['recall_ref'], adopted['actions']
-        focus = resolve_focus(adopted['plan'], previous_focus, entities)
+        try:
+            focus = resolve_focus(adopted['plan'], previous_focus, entities)
+        except ModelError:
+            if not missing_only or actions:
+                raise
+            # The named item does not exist, so the model could only make up its identifier.
+            focus = previous_focus
         updates, save_checks, clarification, recall, recall_prefix, insufficient = [], [], None, None, '', None
         if plan_blocked:
             if any(f['code'] == 'unexpected_recall' for f in findings + revised_findings):
@@ -683,6 +699,11 @@ class CourseAssistant(System1Assistant):
                     call.pop('date', None)
                     if period['date'] is not None:
                         call['date'] = period['date']
+        elif not request.history and not NAMES_A_TIME.search(request.question):
+            # The student gave no period: use the tool's own seven days, not a date the model picked.
+            for call in calls:
+                if call['tool'] == 'workload_overview':
+                    call.pop('date', None)
         sources = []
         tool_results = []
         evidence = {'calls': [], 'unmatched_mentions': unmatched}

@@ -63,6 +63,14 @@ def recall_intent(question):
     return bool(RECALL.search(question) and ASKING.search(question))
 
 
+def asks_about_task(question, entities):
+    """One task is named and no earlier plan is asked for ("P05 有排進今天嗎？"): its record has the answer."""
+    named = [entity for entity in entities if entity['type'] == 'task' and (
+        entity['title'] in question or re.search(rf'(?<![A-Za-z0-9]){re.escape(entity["entity_id"])}(?![A-Za-z0-9])',
+                                                 question, re.I))]
+    return bool(named) and not RECALL.search(question)
+
+
 def replan_intent(question):
     return bool(REPLAN.search(question))
 
