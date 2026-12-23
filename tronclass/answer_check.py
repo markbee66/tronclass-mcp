@@ -20,7 +20,8 @@ from tronclass.write_request import (CLOCK, TIME, compact_map, date_statements, 
 DEADLINE_CONTEXT = re.compile(r'截止|期限|到期|延到|延期|延後|改為|改成|改到|繳交|上傳|前交|交到|逾時|due|deadline', re.I)
 HISTORICAL = re.compile(r'原本|原訂|原先|原定|原來|原始|原欄位|舊|不是|更正前|先前|之前|已被|取代|而非')
 # "11/13 23:59（已被更正）": said after the date. "已更正" alone could mean the corrected value.
-SUPERSEDED_AFTER = re.compile(r'[\s*_]*[（(，,]?[\s*_]*(?:已被|已失效|已取代|不再適用|已作廢)')
+SUPERSEDED_AFTER = re.compile(r'[\s*_]*[（(，,]?[\s*_]*(?:已被|已失效|已取代|不再適用|已作廢'
+                              r'|(?:是|為)?[^，。；\d]{0,4}(?:調整|更正|修改|變更|更改|延期)之?前)')
 AFFIRMED = re.compile(r'有效|為準|正確|最終|最後|現行|更正|改為|改成|改到|提前')
 CLAIMED = re.compile(r'有效|為準|正確|現行|應為|應以')
 RELIED_ON = re.compile(r'(?:依|依據|根據|按照?|據)\s*(?:公告|通知)?\s*[「『"“《]?\s*$')
@@ -37,7 +38,7 @@ SAID_PLAN = re.compile(r'建議|可以|可先|不妨|最好|安排|預留|規劃
 HAND_IN = re.compile(r'前[^，。]{0,8}?(?:交|上傳|提交|送出)')
 DOING = re.compile(r'完成|寫|做|交|上傳|準備|動手|開始')
 AFTER_THE_FACT = re.compile(r'成績|公布|檢討|複習|詢問|聯絡|查看|確認')
-BOUNDARY = re.compile(r'[，,。；;！!？?、（(]')
+BOUNDARY = re.compile(r'[，,。；;！!？?、（()）]')
 # Rules about wording, not about a fact of the course: one of these never costs the student the whole answer.
 REMOVABLE = {'unqueried_source', 'wrong_weekday'}
 DEADLINE_CODES = {'outdated_deadline', 'unsupported_deadline', 'late_advice', 'submission_mismatch'}
@@ -50,8 +51,8 @@ EXPRESSION = re.compile(r'((?:\d+(?:\.\d+)?\s*%?\s*[+\-×xX*÷/]\s*)+\d+(?:\.\d+
 TOLERANCE = 0.05
 STATED_DEADLINE = re.compile(r'截止|期限|到期|\bdue\b|deadline', re.I)
 COURSE_WORK = re.compile(r'作業|報告|考|\blab\b|assignment|homework', re.I)
-# Advice and time windows carry dates of their own; they are not claims about a deadline.
-NOT_A_DEADLINE = re.compile(r'建議|提前|預留|本[週周]|[這下上][週周]|未來|接下來|天內|期間|範圍')
+# Time windows carry dates of their own; they are not claims about a deadline. Advice: see date_role.
+NOT_A_DEADLINE = re.compile(r'本[週周]|[這下上][週周]|未來|接下來|天內|期間|範圍')
 
 
 # ---------------------------------------------------------------- evidence
@@ -338,7 +339,9 @@ def unknown_claims(answer, names, facts, reported=()):
     findings = []
     for _, sentence in sentences(answer):
         text = normalize(sentence)
-        days = [stated for stated, _, _ in date_statements(text) if stated[1:3] not in said]
+        dates = date_statements(text)
+        days = [stated for stated, start, end in dates
+                if stated[1:3] not in said and date_role(text, start, end, dates) != 'plan']
         if NOT_FOUND.search(text):
             continue
         if any(phrase and phrase in compact(text) for phrase in reported):
@@ -642,9 +645,12 @@ def submission_finding(stated, item):
 
 def named_items(text, records):
     """[(position, item)] for graded items named in the sentence."""
-    aliases = [(n, compact(name)) for n, item in enumerate(records)
-               for name in {item['title'], assignment_short_name(item['title'])}]
-    return [(position, records[n]) for position, n in name_positions(text, aliases)]
+    full = name_positions(text, [(n, compact(item['title'])) for n, item in enumerate(records)])
+    exact = {position for position, _ in full}
+    # "作業一" may be an item of several courses; the whole title says which one.
+    short = [(position, n) for position, n in name_positions(
+        text, [(n, compact(assignment_short_name(item['title']))) for n, item in enumerate(records)]) if position not in exact]
+    return [(position, records[n]) for position, n in sorted({*full, *short})]
 
 
 def item_values(item):
@@ -654,8 +660,9 @@ def item_values(item):
 
 def grade_findings(text, courses_here, facts):
     grades = facts['grades']
-    if not grades or HYPOTHETICAL.search(text) or not (GRADE_WORDS.search(text) or TOTAL_WORDS.search(text)
-                                                         or any(key in grades for key in courses_here)):
+    if not grades or HYPOTHETICAL.search(text) or not (
+            GRADE_WORDS.search(text) or TOTAL_WORDS.search(text) or any(key in grades for key in courses_here)
+            or named_items(text, [item for record in grades.values() for item in record['items']])):
         return []
     blanked = TIME.sub(lambda m: ' ' * len(m.group(0)), text)
     bound = [grades[key] for key in courses_here if key in grades] or (

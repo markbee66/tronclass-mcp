@@ -8,7 +8,8 @@ from tronclass.answer_check import check_answer, statements, without_sentences
 from tronclass.evidence import assignment_mentions, unknown_course_names
 
 
-@pytest.mark.parametrize('wording,most_blocked,most_passed', [('development', 0, 0)])
+# A score without its course can belong to a same-named item of another course: hence 1%.
+@pytest.mark.parametrize('wording,most_blocked,most_passed', [('development', 0, 0), ('held-out', 0, .01)])
 def test_error_rates_on_generated_courses(wording, most_blocked, most_passed):
     totals, errors, examples = run(wording, 40, seed=5000)
     for truth, most in ((True, most_blocked), (False, most_passed)):
