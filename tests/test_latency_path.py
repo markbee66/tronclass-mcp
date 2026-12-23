@@ -231,7 +231,7 @@ def test_ui_greeting_calls_model_and_thinking_choice_reaches_backend(monkeypatch
     assert any("模型往返" in item.value for item in app.caption)
     app.checkbox(key="manual_thinking_override").check().run()
     app.selectbox(key="thinking_ollama").select("off").run()
-    app.chat_input[0].set_value("資料結構作業三何時截止？").run()
+    app.chat_input[0].set_value("資料結構作業三遲交會怎樣？").run()
     assert not app.exception and len(calls) == 3 and seen[-1] == "off"
 
 

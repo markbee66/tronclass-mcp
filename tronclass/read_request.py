@@ -111,16 +111,21 @@ class ReadRequest:
     lookup: WorkLookup | None = None
 
 
-def extract(question, today):
-    text = re.sub(r'\s+', '', unicodedata.normalize('NFKC', question)).strip('!?。~')
-    text = text.replace('甚麼', '什麼').replace('星期', '週').replace('禮拜', '週').replace('周', '週')
+def without_greeting(text):
+    """Drop one opening greeting. None when nothing follows it, or when it is only the start of a longer word."""
     for greeting in sorted(GREETINGS, key=len, reverse=True):
         if text.casefold().startswith(greeting):
             rest = text[len(greeting):]
             if not rest or greeting.isascii() and re.match('[a-zA-Z]', rest):
                 return None
-            text = rest.lstrip(',.。!?、~')
-            break
+            return rest.lstrip(',.。!?、~')
+    return text
+
+
+def extract(question, today):
+    text = re.sub(r'\s+', '', unicodedata.normalize('NFKC', question)).strip('!?。~')
+    text = text.replace('甚麼', '什麼').replace('星期', '週').replace('禮拜', '週').replace('周', '週')
+    text = without_greeting(text)
     if not text:
         return None
     periods = [m for m in PERIOD.finditer(text)

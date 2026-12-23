@@ -10,6 +10,7 @@ from tronclass.llm import Completion, ModelError
 
 
 FIRST = "資料結構作業三什麼時候截止？"
+NEEDS_MODEL = "資料結構作業三現在還可以交嗎？"
 FOLLOW_UP = "那可以晚交嗎？"
 DEADLINE = "依 A04，截止時間為 2026 年 11 月 13 日中午 12:00。"
 LATE = "依 A04，逾時系統會自動關閉，無法透過系統晚交。"
@@ -40,7 +41,7 @@ def test_default_chat_understands_follow_up_and_has_no_workflow_selector(monkeyp
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
     app.selectbox(key="ollama_mode").select("本機 Ollama").run()
     assert not any(widget.key == "assistant_backend" for widget in app.selectbox)
-    app.chat_input[0].set_value(FIRST).run()
+    app.chat_input[0].set_value(NEEDS_MODEL).run()
     app.chat_input[0].set_value(FOLLOW_UP).run()
 
     assert not app.exception
@@ -55,12 +56,30 @@ def test_default_chat_understands_follow_up_and_has_no_workflow_selector(monkeyp
     assert "C01-HW3" in first_answer[0]["content"] and "A04" in first_answer[0]["content"]
     assert "C02-HW3" not in first_answer[0]["content"]
     assert next_plan[1:] == [
-        {"role": "user", "content": FIRST}, {"role": "assistant", "content": DEADLINE},
+        {"role": "user", "content": NEEDS_MODEL}, {"role": "assistant", "content": DEADLINE},
         {"role": "user", "content": FOLLOW_UP},
     ]
     assert "逾時系統將自動關閉" in next_answer[0]["content"]
     assert "C01-HW3" not in next_answer[0]["content"]
     assert "A04" in {source["id"] for source in records[1]["result"]["sources"]}
+
+
+def test_a_follow_up_to_a_deadline_answered_by_code_reaches_the_model_with_that_answer(monkeypatch):
+    import tronclass.llm
+
+    client = FixtureModel(plan("announcements"), LATE)
+    monkeypatch.setenv("OLLAMA_MODEL", "fixture")
+    monkeypatch.setattr(tronclass.llm, "create_model_client", lambda *args, **kwargs: client)
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
+    app.selectbox(key="ollama_mode").select("本機 Ollama").run()
+    app.chat_input[0].set_value(FIRST).run()
+    assert not app.exception and client.requests == []
+    by_code = app.session_state["messages"][-1]["content"]
+    assert "2026-11-13（五）12:00" in by_code
+    app.chat_input[0].set_value(FOLLOW_UP).run()
+    assert not app.exception and app.session_state["messages"][-1]["content"] == LATE
+    assert client.requests[0][1:] == [{"role": "user", "content": FIRST}, {"role": "assistant", "content": by_code},
+                                      {"role": "user", "content": FOLLOW_UP}]
 
 
 @pytest.mark.parametrize("invalid_plan", [plan("announcements", course="C99"), plan("sql"), "{}"])

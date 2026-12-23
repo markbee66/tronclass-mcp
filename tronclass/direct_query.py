@@ -8,11 +8,12 @@ from tronclass.workload_view import render_workload
 from tronclass.semantic import classify
 from tronclass import timetable
 
+from tronclass.assignment_deadline import deadline_lookup
 from tronclass.homework_facts import build_homework_facts
 from tronclass.plan_response import render_plan
 from tronclass.llm import ModelError
 
-VERSION = 'direct-course-lookup:v10'
+VERSION = 'direct-course-lookup:v11'
 
 LIST_TOOLS = {'作業': 'assignments', '公告': 'announcements', '測驗': 'quizzes', '教材': 'learning_materials'}
 
@@ -201,6 +202,8 @@ def scoped_deadlines(courses, assignments, reference_time, scope, category):
 
 
 async def direct_course_lookup(question, rows, reader, reference_time, *, history=(), focus=None, scope=UNPARSED):
+    if deadline := await deadline_lookup(question, rows, reader, reference_time):
+        return deadline
     now = datetime.fromisoformat(reference_time)
     if scope is UNPARSED:
         scope = extract(question, now.date())

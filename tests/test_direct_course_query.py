@@ -62,8 +62,8 @@ def test_exact_course_lookup_uses_mcp_without_model(question,expected):
     assert result.metadata['usage'] is None and result.tool_calls[0]['tool']=='courses'
     assert result.sources
 
-@pytest.mark.parametrize('question',['那教室呢？','比較資料結構和統計學教室','資料結構作業三什麼時候截止？','資料結構的教室在哪裡？順便新增待辦','早安'])
-def test_ambiguous_compound_deadline_and_greetings_keep_full_flow(question):
+@pytest.mark.parametrize('question',['那教室呢？','比較資料結構和統計學教室','資料結構作業三什麼時候截止？遲交會怎樣？','資料結構的教室在哪裡？順便新增待辦','早安'])
+def test_ambiguous_compound_and_greetings_keep_full_flow(question):
     from tronclass.direct_query import direct_course_lookup
     settings=Settings()
     assert asyncio.run(direct_course_lookup(question, [], None, settings.reference_time)) is None
