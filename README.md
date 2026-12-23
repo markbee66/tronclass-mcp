@@ -230,6 +230,7 @@ python -m venv .venv
 |---|---|
 | `我有哪些課程？` | 4 門課 |
 | `資料結構的教室在哪裡？` | 理工大樓 301 |
+| `資料結構作業三什麼時候截止？` | 11 月 13 日 12:00，依據更正公告 A04，並列出已失效的舊時間 |
 | `幫我找這周要完成的報告` | 1 份逾期報告，另外列出 2 項個人待辦 |
 | `今天還有多少空檔` | 120 分鐘，18:00–20:00 |
 | `這星期忙得完嗎` | 還缺 90 分鐘 |
@@ -238,7 +239,7 @@ python -m venv .venv
 
 ### 需要模型的問題
 
-- `資料結構作業三什麼時候截止？請附上依據。`
+- `通識的心得報告二我還沒交，現在補交會被扣多少？`
 - `我今天只有兩小時，應該先做什麼？`
 - `整理小組報告資料做完了。`（會把個人待辦中的這一項標記為完成）
 
@@ -315,7 +316,8 @@ System 1 的前三個回答來自期中測試紀錄，最後一個來自期中�
 - 課程、成績和人物都是模擬的。程式不會登入 TronClass，也不會代交作業。
 - 學號只是一項設定，不是登入系統。
 - 需要模型的回答，可能不到一分鐘，也可能要好幾分鐘；遠端服務也可能逾時。
-- 不用模型的查詢只看得懂中文。
+- 課程資料是中文，所以不用模型的查詢只看得懂中文，英文提問一律交給模型。
+- 如果公告可能改了截止時間卻沒有寫清楚，程式不會用舊時間回答，會交給模型。
 - 程式檢查仍可能誤擋正確答案，或漏掉錯誤答案。用第一輪修正時沒參考過的句子測試，正確的句子有 6.5% 被誤擋，錯誤的句子有 15.5% 沒抓到。這些情況之後也修正了，但還沒有新的獨立數字。
 - 如果不存在的課程用英文名稱，而日期剛好屬於另一門課，程式檢查可能抓不到。
 
@@ -589,12 +591,13 @@ Keys typed in the page are encrypted for the current Windows user. Never commit 
 
 ### Try these without a model
 
-Type them in Chinese, exactly as shown. The sample data is set to 31 October 2026.
+Type them in Chinese, exactly as shown. The course data is in Chinese, so questions in English need a model. The sample data is set to 31 October 2026.
 
 | Type this | Meaning | What you should see |
 |---|---|---|
 | `我有哪些課程？` | What courses do I have? | 4 courses |
 | `資料結構的教室在哪裡？` | Where is Data Structures taught? | 理工大樓 301 |
+| `資料結構作業三什麼時候截止？` | When is Data Structures assignment 3 due? | 13 Nov, 12:00, from correction notice A04, with the older times marked as replaced |
 | `幫我找這周要完成的報告` | Which reports are due this week? | 1 overdue report, and 2 personal tasks listed separately |
 | `今天還有多少空檔` | How much free time is left today? | 120 minutes, 18:00–20:00 |
 | `這星期忙得完嗎` | Can I finish this week's work? | A gap of 90 minutes |
@@ -604,6 +607,7 @@ The personal-task results change after you edit the tasks.
 ### Try these with a model
 
 - `When is Data Structures assignment 3 due? Show the source.`
+- `通識的心得報告二我還沒交，現在補交會被扣多少？` (*My second Technology and Society report is late. How much will I lose if I hand it in now?*)
 - `I only have two hours today. What should I do first?`
 - `整理小組報告資料做完了。` (*I have finished collecting the group report material.* This marks the task as done in your personal tasks.)
 
@@ -680,7 +684,8 @@ Each question was asked once per version. The answers were graded by AI against 
 - All courses, grades and people are simulated. The app does not log in to TronClass or submit work.
 - The student ID is a setting. It is not a login system.
 - Answers that use a model can take from under a minute to several minutes, and remote services can time out.
-- Lookups without a model understand Chinese only.
+- The course data is in Chinese, so lookups without a model understand Chinese only. Every question in English goes to the model.
+- If a notice may have changed a due date without stating it clearly, the program does not answer with the old date. The question goes to the model.
 - The program checks can still block a correct answer or miss a wrong one. On test sentences not used for the first fixes, they blocked 6.5% of true ones and missed 15.5% of false ones. We fixed those cases too, but have no newer independent figure.
 - The program checks can miss a wrong answer about a non-existent course if its name is in English and the date belongs to another course.
 

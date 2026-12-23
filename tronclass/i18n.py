@@ -17,7 +17,7 @@ LANGUAGE_PATH = (
 
 EN = {
     "工作量摘要": "Workload summary",
-    "可直接查詢模擬課程。需要模型時，請從左上角開啟設定。": "Sample course lookup is available. Open settings at the top left for model access.",
+    "可直接查詢模擬課程。需要模型時，請從左上角開啟設定。": "Simple course questions work in Chinese without a model. For English questions, connect a model in the settings at the top left.",
     "手動覆寫思考程度": "Override thinking manually",
     "預設依問題自動選擇思考程度；簡單課程資訊會自動直接查詢，不需要勾選。": "Thinking is selected automatically by default; simple course facts use direct lookup automatically. No opt-in is needed.",
     "尚未確認底層模型種類，暫時沿用原思考設定；請在連線資料確認一次模型種類。": "Model family is unconfirmed; keeping existing thinking settings. Confirm the model family once in connection settings.",
@@ -26,7 +26,7 @@ EN = {
     "本輪免模型，未套用": "No model needed; not applied",
     "已自動套用，初稿關閉思考，查核維持 low": "Applied automatically. Drafting off, review low",
     "自動模式（需要模型時套用）": "Auto mode (applied if a model is needed)",
-    "這個問題需要模型，請先完成連線設定。": "This question requires a model. Complete the connection settings first.",
+    "這個問題需要模型，請先完成連線設定。": "This question requires a model, and so does any question in English. Complete the connection settings first, or ask a simple question in Chinese.",
     "程式直接查詢（未呼叫模型或 MCP）": "Direct program lookup (no model or MCP)",
     "程式直接查詢（經 MCP，未呼叫模型）": "Direct MCP lookup (no model)",
     "程式直接查詢，經 MCP，未呼叫模型 · 總計 {seconds:.2f} 秒": "Direct MCP lookup, no model · Total {seconds:.2f} seconds",
@@ -258,6 +258,7 @@ EN = {
     "重試保存回答": "Retry saving",
     "放棄未儲存的回答": "Discard the unsaved answer",
     "例如：資料結構作業三什麼時候截止？": "e.g. When is Data Structures assignment 3 due?",
+    "不接模型也能問，例如：{question}": "No model? Ask in Chinese, e.g. {question}",
     "重新送出上一題": "Resend the last question",
     "此聊天室已在另一個分頁更新，請重新載入並確認最新對話後再送出。":
         "This chat was updated in another tab. Reload and check the latest messages before sending.",

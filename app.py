@@ -724,7 +724,10 @@ def main():
             render_task_choice(conversations, room, planner_state['tasks'], disabled=bool(pending))
         except ConversationError as exc:
             st.error(tr_message(str(exc)))
-        question = st.chat_input(tr("例如：資料結構作業三什麼時候截止？"), disabled=not can_chat or bool(pending))
+        # The course data is in Chinese: only questions in Chinese can be answered without a model.
+        example = tr("例如：資料結構作業三什麼時候截止？") if model_ready else tr(
+            "不接模型也能問，例如：{question}", question="資料結構作業三什麼時候截止？")
+        question = st.chat_input(example, disabled=not can_chat or bool(pending))
         if st.session_state.failed_question and st.button(tr("重新送出上一題"), disabled=not model_ready):
             question = st.session_state.failed_question
         if can_chat and not pending and question and question.strip():
