@@ -20,7 +20,7 @@
 
 **以 MCP 為基礎的多代理助理，先查證課程資料，再回答問題。**
 
-[安裝](#zh-getting-started) · [系統架構](#zh-architecture) · [操作示範](#zh-usage) · [查核與驗證](#zh-verification)
+[安裝](#zh-getting-started) · [Chrome 擴充功能](#zh-chrome-extension) · [系統架構](#zh-architecture) · [操作示範](#zh-usage) · [查核與驗證](#zh-verification)
 
 <details>
 <summary>目錄</summary>
@@ -66,6 +66,7 @@
 - **分清楚三個問題。** 「什麼時候交？」「我交了沒？」「還剩多少要做？」各查不同的紀錄。
 - **幫忙決定先做什麼。** 依期限、先後關係和目標，排好課程、小組與個人的工作，放進空檔，時間不夠時會提醒。
 - **只保存學生要求或回報的內容。** 存檔前，會先和學生自己說的話核對。
+- **可以開在任何網頁旁邊。** 我們做了 [Chrome 擴充功能](#zh-chrome-extension)，助理會開在側邊欄，看課程頁時不用切換分頁。
 
 ### 目標與 KPI
 
@@ -149,7 +150,7 @@ flowchart TD
 
 ## 3. 安裝與執行
 
-**需要準備** Windows、[Python 3.11 以上](https://www.python.org/downloads/)、Git，第一次執行時要有網路。本專案在 Windows 上測試。
+**需要準備** Windows、[Python 3.11 以上](https://www.python.org/downloads/)、Git，第一次執行時要有網路。要用擴充功能的話，還需要 Chrome 116 以上。本專案在 Windows 上測試。
 
 ### 步驟一：下載專案
 
@@ -181,7 +182,25 @@ python -m venv .venv
 
 它透過 stdio 溝通，啟動後會安靜等待客戶端連線。按 `Ctrl+C` 停止。
 
-### 步驟三：連接語言模型（可選）
+<a id="zh-chrome-extension"></a>
+
+### 步驟三：安裝 Chrome 擴充功能
+
+本專案附有 Chrome 擴充功能，可以把助理開在瀏覽器的側邊欄，一邊看網頁一邊問。不需要語言模型，也不需要金鑰。
+
+1. **啟動助理。** 步驟二的黑色視窗如果還開著，保持開啟就好。沒有的話，雙擊專案資料夾裡的 `Start-Panel.bat`，它會啟動同一個助理，但不會另外開網頁。
+2. **打開擴充功能頁面。** 在 Chrome 網址列輸入 `chrome://extensions`，按 Enter。
+3. **打開右上角的「開發人員模式」。**
+4. **按左上角的「載入未封裝項目」**，選擇專案資料夾裡的 `chrome-extension` 資料夾。清單中會出現「TronClass 課業助理 · Study Assistant」。
+5. **釘選到工具列。** 按網址列右邊的拼圖圖示，再按這個擴充功能旁邊的圖釘。
+6. **開始使用。** 打開任何一個網頁，按工具列上的擴充功能圖示，助理就會出現在側邊欄。
+7. **試問一題。** 輸入 `幫我找這周要完成的報告`，應該會看到 1 份逾期報告和 2 項個人待辦。
+
+**想換成中文介面：** 第一次打開時是英文。按側邊欄左上角的「»」，在最上面的「Language / 語言」選「中文」。
+
+**側邊欄連不上時：** 先確認黑色視窗還開著，並看視窗裡顯示的網址，例如 `http://localhost:8501`。最後的數字如果不是 8501，按側邊欄右上角的「連線 · Port」，填入那個數字，再按「重連 · Connect」。
+
+### 步驟四：連接語言模型（可選）
 
 英文問題和開放式問題需要模型。在側邊欄選一種：
 
@@ -227,7 +246,15 @@ python -m venv .venv
 
 ### Chrome 側邊欄
 
-執行 `Start-Panel.bat`，再到 Chrome 載入 `chrome-extension` 資料夾，就能在其他網頁旁邊使用助理。它不會讀取那個網頁的內容。見[設定步驟](docs/chrome-side-panel.md)。
+<img src="docs/chrome-panel-example.png" alt="Chrome 側邊欄中的助理，列出這週要完成的報告和依據" width="300">
+
+裝好 [Chrome 擴充功能](#zh-chrome-extension)後，可以：
+
+- 不離開正在看的網頁，直接提問、查看依據
+- 在側邊欄管理個人待辦
+- 接續之前的對話，因為側邊欄和完整頁面共用聊天紀錄與待辦
+
+擴充功能不會讀取旁邊網頁的內容。它只向 Chrome 要求「側邊欄」這一項權限，也只連到這台電腦上的助理。[更多說明](docs/chrome-side-panel.md)
 
 <p align="right">(<a href="#readme-top">回到頂端</a>)</p>
 
@@ -262,11 +289,11 @@ System 1 的前三個回答來自期中測試紀錄，最後一個來自期中�
 | 問題 | 12/18 版本 | 現在 |
 |---|---|---|
 | 簡單查詢也用 AI 模型 | 「我還有哪些作業沒交？」要 4 次模型請求 | **0 次。** 程式直接讀紀錄、寫出回答。 |
-| 助理是另一個頁面 | 學生要在課程頁和助理之間切換 | [Chrome 側邊欄](docs/chrome-side-panel.md)直接開在課程頁旁邊 |
+| 助理是另一個頁面 | 學生要在課程頁和助理之間切換 | [Chrome 擴充功能](#zh-chrome-extension)把助理直接開在課程頁旁邊 |
 | 編造的課程日期可能過關 | 顯示了「資料科學作業的截止日期是 11 月 10 日」 | **擋下。** 資料中沒有這門課，也沒有這個日期。 |
 | 正確答案可能被誤擋 | 「Lab 5 貢獻學期成績 20 分」被當成總分寫錯 | **通過。** 程式看得出 20 分是單一項目的貢獻。 |
 
-除了側邊欄，其他三項都是把同樣的內容分別交給發表會前的最後版本（`2f65e1d`）和目前版本比較。請求次數用模擬模型計算，不代表真實模型的速度。
+除了擴充功能，其他三項都是把同樣的內容分別交給發表會前的最後版本（`2f65e1d`）和目前版本比較。請求次數用模擬模型計算，不代表真實模型的速度。
 
 ### 真實模型的準確率
 
@@ -323,7 +350,7 @@ prompts/            System 1 版本的基本提示詞
 sample_data/        模擬課程資料庫與原始檔
 evaluation/         測試題與評分工具
 tests/              自動測試
-chrome-extension/   Chrome 側邊欄
+chrome-extension/   Chrome 擴充功能（側邊欄）
 tools/              啟動程式
 docs/               詳細文件
 ```
@@ -360,7 +387,7 @@ docs/               詳細文件
 
 **An MCP-based multi-agent assistant that checks course records before it answers.**
 
-[Quick start](#getting-started) · [Architecture](#architecture) · [Usage](#usage) · [Verification](#verification)
+[Quick start](#getting-started) · [Chrome extension](#chrome-extension) · [Architecture](#architecture) · [Usage](#usage) · [Verification](#verification)
 
 <details>
 <summary>Table of contents</summary>
@@ -406,6 +433,7 @@ University students who manage several courses, group work and limited free time
 - **Keeps three questions apart.** "When is it due?", "Have I submitted it?" and "How much work is left?" use different records.
 - **Helps decide what to do first.** It orders course, group and personal tasks by deadline, prerequisites and goals, fits them into free time, and warns when time is short.
 - **Saves only what the student asks for or reports.** Values are checked against the student's own message before saving.
+- **Opens beside any web page.** Our [Chrome extension](#chrome-extension) shows the assistant in a side panel, so students do not have to leave the course page.
 
 ### Goals and KPIs
 
@@ -489,7 +517,7 @@ One local MCP server provides **40 tools**. 29 only read data and 11 write.
 
 ## 3. Getting started
 
-**You need** Windows, [Python 3.11 or newer](https://www.python.org/downloads/), Git, and an internet connection for the first run. The project was tested on Windows.
+**You need** Windows, [Python 3.11 or newer](https://www.python.org/downloads/), Git, and an internet connection for the first run. The extension also needs Chrome 116 or newer. The project was tested on Windows.
 
 ### Step 1: download the project
 
@@ -521,7 +549,23 @@ Open <http://localhost:8501>. The third command downloads a small local model (a
 
 It communicates over stdio, so it waits silently for a client. Press `Ctrl+C` to stop it.
 
-### Step 3: connect a language model (optional)
+<a id="chrome-extension"></a>
+
+### Step 3: install the Chrome extension
+
+This project includes a Chrome extension. It opens the assistant in the browser's side panel, so you can ask questions while you read another page. It needs no language model and no key.
+
+1. **Start the assistant.** If the black window from step 2 is still open, leave it open. If not, double-click `Start-Panel.bat` in the project folder. It starts the same assistant without opening a web page.
+2. **Open the extensions page.** Type `chrome://extensions` in Chrome's address bar and press Enter.
+3. **Turn on Developer mode** at the top right.
+4. **Click Load unpacked** at the top left and choose the `chrome-extension` folder in the project folder. "TronClass 課業助理 · Study Assistant" appears in the list.
+5. **Pin it to the toolbar.** Click the puzzle icon to the right of the address bar, then the pin next to the extension.
+6. **Use it.** Open any web page and click the extension's icon in the toolbar. The assistant appears in the side panel.
+7. **Try a question.** Type `幫我找這周要完成的報告` (*Which reports are due this week?*). You should see 1 overdue report and 2 personal tasks.
+
+**If the panel does not connect,** check that the black window is still open, and look at the address it shows, such as `http://localhost:8501`. If the number at the end is not 8501, click **連線 · Port** at the top right of the panel, enter that number and click **重連 · Connect**.
+
+### Step 4: connect a language model (optional)
 
 English questions and open-ended questions need a model. Choose one in the sidebar:
 
@@ -567,7 +611,15 @@ Open **Sources and tool log** under an answer to see which tools and checks were
 
 ### Chrome side panel
 
-Run `Start-Panel.bat` and load the `chrome-extension` folder in Chrome to use the assistant beside another page. It cannot read that page. See the [setup steps](docs/chrome-side-panel.md).
+<img src="docs/chrome-panel-example.png" alt="The assistant in Chrome's side panel, listing this week's reports and the source" width="300">
+
+After you [install the Chrome extension](#chrome-extension), you can:
+
+- ask questions and check the sources without leaving the page you are reading
+- manage personal tasks in the side panel
+- continue an earlier chat, because the panel and the full page share chats and tasks
+
+The extension does not read the page beside it. It asks Chrome for one permission, the side panel, and connects only to the assistant on this computer. [More details](docs/chrome-side-panel.md)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -602,11 +654,11 @@ Run the automated tests:
 | Problem | 18 Dec version | Now |
 |---|---|---|
 | Simple lookups used the AI model | 4 model requests for "Which assignments have I not submitted?" | **0 requests.** The program reads the records and writes the answer. |
-| The assistant was a separate page | Students switched between the course page and the app | A [Chrome side panel](docs/chrome-side-panel.md) opens beside the course page |
+| The assistant was a separate page | Students switched between the course page and the app | A [Chrome extension](#chrome-extension) opens the assistant beside the course page |
 | An invented course date could pass | "The Data Science assignment is due 10 November" was shown | **Blocked.** Neither the course nor the date is in the data. |
 | A correct answer could be rejected | "Lab 5 adds 20 points to your grade" was rejected as a wrong course total | **Accepted.** The check sees that 20 is the share of one item. |
 
-Except for the side panel, we gave the same input to the last version before the showcase (`2f65e1d`) and to the current one. The requests were counted with a simulated model, so they do not show how fast a real model answers.
+Except for the extension, we gave the same input to the last version before the showcase (`2f65e1d`) and to the current one. The requests were counted with a simulated model, so they do not show how fast a real model answers.
 
 ### Accuracy with a live model
 
@@ -663,7 +715,7 @@ prompts/            Base prompt for the System 1 version
 sample_data/        Simulated course database and its source files
 evaluation/         Question sets and scoring tools
 tests/              Automated tests
-chrome-extension/   Chrome side panel
+chrome-extension/   Chrome extension (side panel)
 tools/              Start scripts
 docs/               Detailed documents
 ```
