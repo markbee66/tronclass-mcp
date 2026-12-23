@@ -135,6 +135,21 @@ flowchart TD
 
 **Resources 與 Prompts：** 伺服器沒有註冊這兩種。課程資料由唯讀工具提供，給模型的指示放在應用程式裡。
 
+### Context 管理
+
+Context 是每次提問時交給模型的內容。直接查詢不用模型，所以不需要準備 context。其他問題這樣處理：
+
+| 做法 | 說明 |
+|---|---|
+| 只給需要的資料 | 規劃代理先看課程、作業和待辦的名稱，再選擇要查哪些紀錄。回答代理只收到查到的紀錄，不會收到整個資料庫。 |
+| 不重複放公告 | 綜合核對作業時，好幾份作業引用同一則公告，全文只放一次。 |
+| 每次重新讀取 | 每次提問都透過 MCP 重新讀取紀錄，不沿用上一題的查詢結果。 |
+| 記得對話 | 同一個聊天室的完整對話會一起送出，並記住正在討論哪一份作業或待辦，方便追問。 |
+| 核對同一批資料 | 回答查核代理和回答代理看的是同一批紀錄。 |
+| 資料和指示分開 | 查到的紀錄放在標示清楚的資料區塊，降低公告文字被當成指令的風險。 |
+
+**限制：** 程式不會自動縮短對話。聊天太長時可能超過模型的容量，請開新的聊天室。
+
 ### 資料庫與外部 API
 
 | 元件 | 用途 |
@@ -174,7 +189,7 @@ python -m venv .venv
 
 接著打開 <http://localhost:8501>。第三行會下載一個小型本機模型（約 24 MB），用來辨認同一個中文問題的不同問法。
 
-**伺服器與客戶端。** 網頁程式內含 MCP 客戶端，會自動啟動 MCP 伺服器。如果要單獨執行伺服器，例如連接其他 MCP 客戶端：
+**伺服器與客戶端。** 網頁程式內含 MCP 客戶端，會自動啟動 MCP 伺服器。如果要單獨執行伺服器：
 
 ```powershell
 .venv\Scripts\python.exe -m tronclass.mcp_server --db sample_data/course.db --student S11200001 --reference-time 2026-10-31T09:00:00+08:00
@@ -504,6 +519,21 @@ One local MCP server provides **40 tools**. 29 only read data and 11 write.
 
 **Resources and Prompts:** the server registers none. Course data is served through read-only tools, and the model instructions are kept in the application.
 
+### Context management
+
+Context is what we send to the model with each question. Direct lookups use no model, so they need none. For other questions:
+
+| What we do | How it works |
+|---|---|
+| Send only what is needed | The planner sees the names of courses, assignments and tasks, then chooses which records to read. The answerer receives the records that were found, not the whole database. |
+| Avoid repeated notices | In the combined assignment check, a notice that applies to several assignments is included in full only once. |
+| Read again every time | Each question reads the records again through MCP. Results from the previous question are not reused. |
+| Remember the chat | The full history of the current chat is sent, along with the assignment or task being discussed, so follow-up questions work. |
+| Check against the same records | The answer reviewer sees the same records as the answerer. |
+| Keep data apart from instructions | Records go into marked data blocks. This lowers the risk that text in a notice is treated as a command. |
+
+**Limit:** the app does not shorten long chats. A very long chat can exceed what the model can hold, so start a new chat.
+
 ### Databases and external APIs
 
 | Component | Use |
@@ -543,7 +573,7 @@ python -m venv .venv
 
 Open <http://localhost:8501>. The third command downloads a small local model (about 24 MB) that recognises different ways of asking the same question in Chinese.
 
-**Server and client.** The Streamlit app contains the MCP client, and the client starts the MCP server for you. To run the server alone, for example to connect another MCP client:
+**Server and client.** The Streamlit app contains the MCP client, and the client starts the MCP server for you. To run the server alone:
 
 ```powershell
 .venv\Scripts\python.exe -m tronclass.mcp_server --db sample_data/course.db --student S11200001 --reference-time 2026-10-31T09:00:00+08:00
