@@ -27,7 +27,7 @@ from tronclass.evidence import (call_evidence, evidence_notice, failure_answer, 
 from tronclass.plan_recall import ambiguous_answer, asks_about_task, plan_index, program_recall, recall_answer, validate_saved_plans
 from tronclass.agents import Progress, RoleGateway, Trace, role_seconds
 from tronclass.answer_check import (blocked_answer, check_answer, schedule_claims, evidence_facts, insufficient_answer, known_days,
-                                    reply_findings)
+                                    reply_findings, without_sentences)
 from tronclass.learning_actions import (ACTION_INSTRUCTIONS, ClarificationNeeded, action_schema, check_actions,
                                       clarification_answer, mutation_requested, parse_actions, saved_update_receipt,
                                       verify_actions, verify_saved, WRITE_TOOL_NAMES, WRITE_CONTRACT_VERSION)
@@ -629,10 +629,12 @@ class CourseAssistant(System1Assistant):
         try:
             focus = resolve_focus(adopted['plan'], previous_focus, entities)
         except ModelError:
-            if not missing_only or actions:
-                raise
-            # The named item does not exist, so the model could only make up its identifier.
-            focus = previous_focus
+            if actions or editable_state is not None or not (calls or missing_only):
+                raise  # a change, or a reply without any records, must know exactly what it is about
+            # Records are read, so the answer does not rest on the focus; it only helps later follow-ups. A
+            # made-up one is not kept, and without one a later "這個" is asked about instead of guessed.
+            focus = previous_focus if missing_only else validate_focus(EMPTY_FOCUS)
+            execution_context['focus_not_saved'] = True
         updates, save_checks, clarification, recall, recall_prefix, insufficient = [], [], None, None, '', None
         if plan_blocked:
             if any(f['code'] == 'unexpected_recall' for f in findings + revised_findings):
@@ -840,6 +842,13 @@ class CourseAssistant(System1Assistant):
                 elif not problems:
                     first['decision'], second = 'accepted_original', 'rejected'
                     reason = f'{failure}；原回答沒有程式核對問題，採用原回答，查核意見保留於紀錄。'
+                elif trimmed := (without_sentences(revised_completion.text, revised_problems) if revised_completion is not None
+                                 else without_sentences(answer, problems)):
+                    # Only wording is left to object to: drop those sentences, keep the checked rest.
+                    answer = trimmed
+                    last_completion = revised_completion or last_completion
+                    first['decision'], second = 'revise', 'trimmed'
+                    reason = f'{failure}，但只涉及措辭；移除該句，其餘內容通過程式核對。'
                 else:
                     answer, answer_blocked = blocked_answer(revised_problems or problems, facts), True
                     first['decision'], second = 'revise', 'blocked'

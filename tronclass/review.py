@@ -172,6 +172,7 @@ def shown(findings):
 OUTCOMES = {
     'accepted_without_review': '簡單查詢，僅經程式核對',
     'blocked': '與證據不一致，已攔截',
+    'trimmed': '已移除與證據不符的句子，其餘通過程式核對',
     'clarification': '無法確認，已改為詢問',
     'revised': '已依查核意見修正並通過程式核對',
     'original': '修正版未通過程式核對，採用原版',
@@ -187,7 +188,7 @@ VERIFICATION_PHRASES = (NO_MODEL_STAGE, *(f'{label}：{text}' for label in ('規
 
 def outcome(steps):
     decisions = {record['decision'] for record in steps}
-    for decision in ('blocked', 'clarification', 'program_decided', 'incomplete'):
+    for decision in ('blocked', 'trimmed', 'clarification', 'program_decided', 'incomplete'):
         if decision in decisions:
             return decision
     if any(record['decision'] == 'accepted' and record['attempt'] == 2 for record in steps):
