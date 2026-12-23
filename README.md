@@ -72,11 +72,11 @@ These are the five KPIs on our A3 poster.
 |---|---|
 | Academic data categories | **19 of 19** available as read-only MCP tools |
 | Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 Dec 2026. Long requests can still time out. |
-| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2: **25 of 34** questions fully correct with a live model on 23 Dec 2026, graded by AI. The two question sets differ, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
+| Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2: **31 of 34** questions fully correct with a live model on 23 Dec 2026, graded by AI. It was 25 before we fixed the problems those questions showed. The two question sets differ, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
 | MCP tool execution | **40 tools** in use. The five questions in [Usage](#usage) need no language model at all. |
 | Task scheduling efficiency | In the sample scenario, the plan fills **120 of 120** free minutes and lists the tasks that do not fit |
 
-All **1,048** automated tests passed on 23 Dec 2026. They use simulated models, so they show that the program works, not how accurate the AI is.
+All **1,101** automated tests passed on 23 Dec 2026. They use simulated models, so they show that the program works, not how accurate the AI is.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -259,13 +259,14 @@ Run the automated tests:
 
 ### Accuracy with a live model
 
-We asked the real model all 34 evaluation questions once, on 23 December 2026.
+We asked the real model all 34 evaluation questions on 23 December 2026, fixed the problems we found, and asked them again.
 
-| Correct | Partly correct | Wrong | Run error |
-|---|---|---|---|
-| **25** | 3 | 5 | 1 |
+| Version | Correct | Partly correct | Wrong | Run error |
+|---|---|---|---|---|
+| Before the fixes | 25 | 3 | 5 | 1 |
+| **After the fixes** | **31** | 2 | 1 | 0 |
 
-The largest cause of errors was our own checker. It blocked three good answers because they also mentioned an old or unrelated date. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [every question and the reasons](docs/live-evaluation-2026-12-23.md).
+The largest cause of errors was our own checker, which blocked good answers because they also mentioned an old or unrelated date. We found the problems with these same questions, so new questions may score lower. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [the runs and the reasons](docs/live-evaluation-2026-12-23.md).
 
 ### Known limits
 
@@ -273,7 +274,7 @@ The largest cause of errors was our own checker. It blocked three good answers b
 - The student ID is a setting. It is not a login system.
 - Answers that use a model can take from under a minute to several minutes, and remote services can time out.
 - Lookups without a model understand Chinese only.
-- The program checks can block a correct answer that also mentions an old or unrelated date.
+- The program checks can still block a correct answer. For example, a task whose title contains 公告 (announcement) can be mistaken for a claim about announcements.
 - The program checks can miss a wrong answer about a non-existent course if its name is in English and the date belongs to another course.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

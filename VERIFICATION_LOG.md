@@ -111,15 +111,15 @@ We found this gap while writing this log: our first replay showed that the progr
 ## 3. Other evidence
 
 - **Live model check, 14 December 2026.** In a small manual session with a real model, System 2 gave the correct 13:40 deadline for Statistics assignment 3 and correctly calculated 27.5 points for Web Programming. It also declined to invent a date for Lab 9, which does not exist. The questions were not worded exactly as in the midterm test, and the server's model may have changed, so this is not a controlled comparison.
-- **Live accuracy run, 23 December 2026.** With a real model, System 2 answered 25 of 34 questions fully correctly, 3 partly and 5 wrongly, and 1 stopped with an error. No answer gave an invented date or score. See [the full result](docs/live-evaluation-2026-12-23.md).
+- **Live accuracy runs, 23 December 2026.** With a real model, System 2 first answered 25 of 34 questions fully correctly. After we fixed the problems, it answered 31, with 2 partly correct and 1 wrong. The same questions were used to find the problems, so new questions may score lower. See [the full result](docs/live-evaluation-2026-12-23.md).
 - **Automated tests.** [tests/test_replay_system1.py](tests/test_replay_system1.py) repeats the replays above and fails if the behaviour changes.
 - **Later defects.** Problems found while building System 2, such as losing track of an assignment in a follow-up question, are in [defect comparisons](docs/defect-comparisons.md) (中文).
 
 ## 4. What is still open
 
 - **Unknown course names in English.** The program cannot tell an unknown English name from a translated course name. It still rejects invented dates, but a real date taken from another course can pass. Only the reviewer agent could notice that.
-- **The checks are sometimes too strict.** In the live run they blocked three good answers that also mentioned an old or unrelated date.
-- **Accuracy was measured once.** The 34 questions ran one time and were graded by AI. The planned five runs and a check by a team member are still open.
+- **The checks can still be too strict.** In the final live run, one good answer was blocked because the task's title contains 公告 (announcement).
+- **Accuracy rests on one run per version.** The answers were graded by AI. The planned five runs and a check by a team member are still open.
 - **Checks cover dates and scores.** Other statements depend on the reviewer agent, which is also a language model.
 - **Speed.** Extra checks mean extra model requests. Some live answers took more than two minutes.
 
@@ -127,5 +127,5 @@ We found this gap while writing this log: our first replay showed that the progr
 
 1. **A confident answer is not evidence.** In case 1 the model mentioned the right announcement and still misread it. Showing a source was not enough, so the program now compares the answer with that source.
 2. **Let code do the arithmetic.** The sums were wrong with thinking on and with thinking off. A tool now does the calculation, and it gives the same result every time.
-3. **A check can be wrong too.** In the live run, our checker blocked good answers because they quoted the old deadline to explain the change. Guardrails need testing with correct answers as well as wrong ones.
+3. **A check can be wrong too.** In the first live run, our checker blocked good answers because they quoted the old deadline to explain the change. One of our fixes then caused a new wrong answer, which only a second live run showed. Guardrails need testing with correct answers as well as wrong ones.
 4. **Check only what needs checking.** Running every question through all agents was slow. Simple lookups now go straight to an MCP tool with no model call, and harder questions keep the full review.

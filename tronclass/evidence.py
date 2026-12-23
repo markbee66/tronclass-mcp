@@ -3,7 +3,10 @@ import re
 import unicodedata
 
 SCHEDULE_WORDS = re.compile(r'截止|延期|延到|更正|改為|改成|改到|繳交|上傳|逾時|期限|時間')
-MENTION = re.compile(r'(作業|心得報告|lab)\s*([一二三四五六七八九十]+(?![一二三四五六七八九十月])|\d+(?!\d|\s*[/月]\s*\d))', re.IGNORECASE)
+# An amount after the word is not a number of the assignment: "作業120分鐘", "作業20%".
+AMOUNT = r'\s*(?:分鐘|個?半?(?:小時|鐘頭)|[%％])'
+MENTION = re.compile(rf'(作業|心得報告|lab)\s*([一二三四五六七八九十]+(?![一二三四五六七八九十月]|{AMOUNT})'
+                     rf'|\d+(?!\d|\.\d|\s*[/月]\s*\d|{AMOUNT}))', re.IGNORECASE)
 DESCRIPTIVE = re.compile(r'(?:期中|期末|補交|補充|加分|選做|額外)[\u4e00-\u9fffA-Za-z0-9]{0,12}作業')
 QUOTED_NAME = re.compile(r'[「“"]([^」”"\n]{1,60}(?:作業|報告))[」”"]')
 

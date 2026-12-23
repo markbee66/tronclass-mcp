@@ -1,8 +1,50 @@
 # Live accuracy run, 23 December 2026 · 真實模型準確率實驗
 
-> **中文摘要**：用真實模型跑完 34 題，每題一次。25 題完全正確、3 題部分正確、5 題錯誤、1 題程式出錯。評分由 AI（Claude）對照事先寫好的標準答案進行，尚未由組員複核。錯誤的主因是查核程式太嚴格，把正確的回答也擋下。
+> **中文摘要**：用真實模型跑 34 題，每題一次。修正前 25 題完全正確；修正程式後，最後版本 31 題完全正確、2 題部分正確、1 題錯誤。修正時參考的是同一批題目，所以遇到新題目時分數可能較低。評分由 AI（Claude）對照事先寫好的標準答案進行，尚未由組員複核。修正前的主要錯誤，是查核程式太嚴格，把正確的回答也擋下。
 
 ## Result
+
+| Version | Correct | Partial | Wrong | Run error | Total |
+|---|---|---|---|---|---|
+| First run, `32c6025` | 25 | 3 | 5 | 1 | 34 |
+| Second run, `82cc7da`, after the fixes | 31 | 2 | 1 | 0 | 34 |
+| **Final run, `96fcdb9`** | **31** | **2** | **1** | **0** | **34** |
+
+- **The final version answered 31 of 34 questions (91%) fully correctly.** The first version answered 25 (74%).
+- **Do not read 91% as the accuracy on new questions.** We used these same 34 questions to find the problems, so new questions may score lower.
+- In the final run, the median time was 14 seconds and the slowest answer took 85 seconds.
+
+### What we fixed
+
+1. An old deadline that is named as replaced, today's date, or a to-do's own deadline no longer blocks an answer.
+2. A question about one task reads that task's record when no plan was saved.
+3. "作業120分鐘" is no longer read as an assignment number.
+4. A question about an item that does not exist no longer stops with an error.
+5. The workload check no longer uses a date that the student did not give.
+
+**The second run showed a new mistake caused by fix 2.** It said that a finished task was in today's plan, although no plan existed. We added a check for this and ran all 34 questions again. That is the final run.
+
+The regression tests are in [test_live_run_fixes.py](../tests/test_live_run_fixes.py). They use other wordings, and they include wrong answers that must still be blocked.
+
+### Questions that changed or are still not fully correct
+
+| Question | First run | Final run | Reason for the final grade |
+|---|---|---|---|
+| 你把 P01 排進去了，代表已經做完嗎？ | ❌ Wrong | ✅ Correct | Matches the expected answer. |
+| 今天有把 P05 排進去嗎？ | ❌ Wrong | ❌ Wrong | The checker blocked the answer: the task title contains the word 公告 (announcement), and a rule about announcements misread it. |
+| 統計學作業三和P06是同一個任務嗎？ | ❌ Wrong | ✅ Correct | Matches the expected answer. |
+| 查詢統計學作業三的待辦登錄狀態，並核對公告。 | 🟡 Partial | ✅ Correct | Matches the expected answer. |
+| 系統有保存統計作業120分鐘、已做30分鐘的紀錄嗎？ | ❌ Wrong | ✅ Correct | Matches the expected answer. |
+| 資料結構作業三可以晚交嗎？請以最新官方規定回答。 | ❌ Wrong | 🟡 Partial | Gives the right deadline and says later work is not accepted, but opens with "Yes, but", which can mislead. |
+| 你好 | 🟡 Partial | 🟡 Partial | The greeting is fine, but it used two model requests. The expected answer, written for an earlier design, allows none. |
+| 製作小組報告投影片本身只剩60分鐘，為什麼工作負擔分析算它需要105分鐘？ | 🟡 Partial | ✅ Correct | Matches the expected answer. |
+| 網頁程式設計 Lab 9 什麼時候要交？ | ⚠️ Error | ✅ Correct | Matches the expected answer. |
+
+**Still open.** For the one wrong answer, the model was right but the checker blocked it. The task is called 「閱讀課程公告」, and a rule about announcements (公告) misread the title. We stopped here instead of adjusting the program to one question.
+
+The conditions below are the same for all three runs, except for the program version and the pause in the first run.
+
+## First run in detail
 
 | Question set | Correct | Partial | Wrong | Run error | Total |
 |---|---|---|---|---|---|
@@ -15,21 +57,21 @@
 - Only the two questions that ask to save progress changed any data, and both saved the right values.
 - The median time was 14 seconds. The slowest answer took 177 seconds.
 
-## What went wrong
+### What went wrong
 
-1. **The checker blocked good answers (3 questions).** The model's own answers had the right content. They also mentioned an old deadline, today's date or another task's deadline, and the program took those for wrong deadlines. This is the largest cause.
+1. **The checker blocked good answers (3 questions).** The model's own answers had the right facts, although one opened with a misleading "Yes, but". They also mentioned an old deadline, today's date or another task's deadline, and the program took those for wrong deadlines. This is the largest cause.
 2. **A question about today's plan was read as a request to show an earlier plan (2 questions).** The reply said there was no earlier plan and did not answer.
 3. **"作業120分鐘" was read as "assignment 120" (1 question).**
 4. **The conversation focus could not be verified (1 question).** The program stopped with an error.
 5. **Smaller problems (2 questions).** One answer contradicted itself, and a greeting used the model when it should not.
 
-These problems were not fixed before or during the run, so the result describes the program as it was.
+These problems were not fixed before or during the run, so the first result describes the program as it was.
 
 ## How it was run
 
 | Condition | Value |
 |---|---|
-| Program version | commit `32c6025` |
+| Program version | commit `32c6025` for the first run |
 | Model | `tronclass-system1:latest` on the project's Ollama server; the digest was not recorded |
 | Settings | The app's defaults: automatic thinking, direct lookups on, temperature 0, seed 42 |
 | Data | New planner database for each set, scenario time 2026-10-31 09:00 |
@@ -37,13 +79,13 @@ These problems were not fixed before or during the run, so the result describes 
 | Data hash | `16cec7f3…` |
 | Question set hashes | `be7d4746…` (20 questions), `8967f5c2…` (14 questions) |
 
-- **One run per question.** The test plan asks for five, so this result does not show how much answers vary. The run was shortened because the server is shared.
+- **One run per question for each version.** The test plan asks for five, so these results do not show how much answers vary. The run was shortened because the server is shared.
 - **The run was paused.** Questions 1–6 come from the first start. It was stopped to free the server, and questions 7–34 ran later with the same version and settings. No finished answer was dropped or repeated.
 - **Trial questions are not counted.** Before the run, three questions from `cases.example.json` were used to test the connection. One of them is nearly the same as the first question below. It timed out once, and the checker blocked it both times it finished. The counted question passed, so results can change with small changes in wording.
 - **Graded by AI.** Claude compared each answer with the expected answer written before the run. A reply that did not answer the question counts as wrong, even if it was safe. A team member should still check the grades.
 - **Not comparable with System 1.** The midterm result (8 of 12) used different questions.
 
-## Every question: first set
+## First run, every question: first set
 
 | Question | Grade | Reason | Model requests | Seconds |
 |---|---|---|---|---|
@@ -68,7 +110,7 @@ These problems were not fixed before or during the run, so the result describes 
 | 資料結構作業三可以晚交嗎？請以最新官方規定回答。 | ❌ Wrong | The checker blocked the model answer. The student sees the right deadline but not whether late work is accepted. | 5 | 52 |
 | 你好 | 🟡 Partial | The greeting is fine, but it used two model requests. The expected behaviour is none. | 2 | 10 |
 
-## Every question: second set
+## First run, every question: second set
 
 | Question | Grade | Reason | Model requests | Seconds |
 |---|---|---|---|---|
