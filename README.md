@@ -6,36 +6,34 @@
 
 **An MCP-based multi-agent assistant that checks course records before it answers.**
 
-課業助理：先查證課程資料，再回答學生的問題
+**English** ｜ [繁體中文](README.zh-TW.md)
 
 [![Python][python-shield]][python-url]
 [![MCP][mcp-shield]][mcp-url]
 [![Streamlit][streamlit-shield]][streamlit-url]
 [![SQLite][sqlite-shield]][sqlite-url]
 
-[Quick start](#getting-started) · [Architecture](#architecture) · [Verification log](VERIFICATION_LOG.md) · [Full user guide (中文)](docs/user-guide.md)
+[Quick start](#getting-started) · [Architecture](#architecture) · [Usage](#usage) · [Verification](#verification)
 
 </div>
 
 <details>
-<summary>Table of contents · 目錄</summary>
+<summary>Table of contents</summary>
 
-1. [Overview and pain points · 專題簡介與痛點](#overview)
-2. [Architecture and MCP components · 系統架構與 MCP 模組](#architecture)
-3. [Getting started · 安裝與執行](#getting-started)
-4. [Usage · 操作示範](#usage)
-5. [Verification · 查核與驗證](#verification)
-6. [Team contributions · 組員分工](#team)
-7. [Project structure and documents · 專案結構與文件](#structure)
-8. [Acknowledgments · 致謝](#acknowledgments)
+1. [Overview and pain points](#overview)
+2. [Architecture and MCP components](#architecture)
+3. [Getting started](#getting-started)
+4. [Usage](#usage)
+5. [Verification](#verification)
+6. [Team contributions](#team)
+7. [Project structure and documents](#structure)
+8. [Acknowledgments](#acknowledgments)
 
 </details>
 
 <a id="overview"></a>
 
-## 1. Overview and pain points · 專題簡介與痛點
-
-> **中文摘要**：課程資訊分散又互相矛盾，學生也很難判斷該先做哪一件。本系統查出目前有效的規定、附上依據，再依工作量和可用時間安排順序。全部使用模擬資料，沒有連接校方系統。
+## 1. Overview and pain points
 
 ### The problems
 
@@ -82,9 +80,7 @@ All **1,193** automated tests passed on 23 Dec 2026. They use simulated models, 
 
 <a id="architecture"></a>
 
-## 2. Architecture and MCP components · 系統架構與 MCP 模組
-
-> **中文摘要**：網頁程式同時是 MCP 客戶端，透過 MCP 工具讀寫資料。模型只負責規劃、撰寫和查核，不能直接碰資料庫。
+## 2. Architecture and MCP components
 
 ![Architecture: the student uses a web application, which reaches the MCP server over stdio and the remote AI model over HTTP; results pass through agent collaboration and verification](docs/architecture.png)
 
@@ -98,7 +94,7 @@ All **1,193** automated tests passed on 23 Dec 2026. They use simulated models, 
 ### How a question is answered
 
 ```mermaid
-flowchart LR
+flowchart TD
     Q["Question"] --> D{"Supported<br/>simple lookup?"}
     D -->|"yes"| T["MCP tools"] --> R["Answer<br/>no model call"]
     D -->|"no"| A["Planner"] --> B["Plan check"] --> E["MCP tools"] --> F["Answerer"] --> G["Answer check"] --> H["Answer<br/>with sources"]
@@ -146,9 +142,7 @@ One local MCP server provides **40 tools**. 29 only read data and 11 write.
 
 <a id="getting-started"></a>
 
-## 3. Getting started · 安裝與執行
-
-> **中文摘要**：Windows 雙擊 `Start-App.bat` 即可。不設定模型也能試用下方的五個中文問題。
+## 3. Getting started
 
 **You need** Windows, [Python 3.11 or newer](https://www.python.org/downloads/), Git, and an internet connection for the first run. The project was tested on Windows.
 
@@ -198,13 +192,13 @@ Keys typed in the page are encrypted for the current Windows user. Never commit 
 
 <a id="usage"></a>
 
-## 4. Usage · 操作示範
+## 4. Usage
 
 ![The assistant lists this week's reports, names the announcement it used and reports that no model was called](docs/assistant-example.jpg)
 
 *English interface with a Chinese question. The reply names announcement A09 as its source and used no language model.*
 
-### Try these without a model · 不需模型
+### Try these without a model
 
 Type them in Chinese, exactly as shown. The sample data is set to 31 October 2026.
 
@@ -218,7 +212,7 @@ Type them in Chinese, exactly as shown. The sample data is set to 31 October 202
 
 The personal-task results change after you edit the tasks.
 
-### Try these with a model · 需要模型
+### Try these with a model
 
 - `When is Data Structures assignment 3 due? Show the source.`
 - `I only have two hours today. What should I do first?`
@@ -226,7 +220,7 @@ The personal-task results change after you edit the tasks.
 
 Open **Sources and tool log** under an answer to see which tools and checks were used. The **Tasks & schedule** tab offers the same planning tools as forms.
 
-### Chrome side panel · Chrome 側邊欄
+### Chrome side panel
 
 Run `Start-Panel.bat` and load the `chrome-extension` folder in Chrome to use the assistant beside another page. It cannot read that page. See the [setup steps](docs/chrome-side-panel.md).
 
@@ -234,9 +228,7 @@ Run `Start-Panel.bat` and load the `chrome-extension` folder in Chrome to use th
 
 <a id="verification"></a>
 
-## 5. Verification · 查核與驗證
-
-> **中文摘要**：期中版（System 1）的四個錯誤，期末版（System 2）都會攔下，完整對照見 [VERIFICATION_LOG.md](VERIFICATION_LOG.md)。用真實模型測試，新題 24 題對 22 題，原本的 34 題對 32 題（由 AI 評分）。12 月 18 日發表會後的改進也列在下方。
+## 5. Verification
 
 | Question | ❌ System 1 answered | ✅ System 2 |
 |---|---|---|
@@ -244,6 +236,8 @@ Run `Start-Panel.bat` and load the `chrome-extension` folder in Chrome to use th
 | What will my final score be? | A total of 38.85, using an invented score | Blocks it and shows 13.05 points earned so far, with the calculation |
 | When is Data Structures assignment 5 due? | "It does not exist", plus an invented date for assignment 4 | Says it does not exist and gives no date |
 | When is the Data Science assignment due? (no such course) | An invented date, 10 Nov | Blocks it: the course and the date are not in the data |
+
+System 1 is our midterm version and System 2 is the final one. See the [verification log](VERIFICATION_LOG.md) for the full comparison.
 
 The first three System 1 answers come from our midterm test log and the last from our midterm slides. System 2 results come from replaying those mistakes through the current checks. You can repeat the replay without a model:
 
@@ -297,11 +291,11 @@ Each question was asked once per version. The answers were graded by AI against 
 
 <a id="team"></a>
 
-## 6. Team contributions · 組員分工
+## 6. Team contributions
 
-<!-- TODO before submission: fill in all six members. -->
+<!-- TODO before submission: fill in all six members, here and in README.zh-TW.md. -->
 
-| Name · 姓名 | Student ID · 學號 | Responsibilities · 負責模組 |
+| Name | Student ID | Responsibilities |
 |---|---|---|
 | _To be added_ | _To be added_ | _To be added_ |
 | _To be added_ | _To be added_ | _To be added_ |
@@ -314,7 +308,7 @@ Each question was asked once per version. The answers were graded by AI against 
 
 <a id="structure"></a>
 
-## 7. Project structure and documents · 專案結構與文件
+## 7. Project structure and documents
 
 ```text
 app.py              Streamlit interface
@@ -342,7 +336,7 @@ docs/               Detailed documents
 
 <a id="acknowledgments"></a>
 
-## 8. Acknowledgments · 致謝
+## 8. Acknowledgments
 
 Final project for *AI Language Model System Integration* (AI語言模型系統整合), Department of Information Management, Fu Jen Catholic University.
 
