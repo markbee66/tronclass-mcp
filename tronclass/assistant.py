@@ -484,7 +484,7 @@ class CourseAssistant(System1Assistant):
                 plan.get('actions'), list) else []
             try:
                 actions = parse_actions(text, request.question, gateway.tools,
-                                        writes_enabled=editable_state is not None, scope=scope)
+                                        writes_enabled=editable_state is not None, scope=scope, names=task_names)
                 if plan.get('recall_plan_ref') is not None and actions:
                     raise ModelError('回顧先前排程時不接受同時修改資料，本輪未保存任何變更。請把更新另外送出。')
             except ModelError as exc:

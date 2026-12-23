@@ -34,9 +34,10 @@ SAID_DEADLINE = re.compile(r'截止|期限|到期|要交|最晚|最遲|延到|�
 SAID_SUBMITTED = re.compile(r'已[^，。]{0,6}?(?:繳|交|上傳|提交|送出)|(?:繳交|提交|上傳|交件)(?:紀錄|記錄|時間|日期)')
 SAID_OPENED = re.compile(r'開放|開始|起開')
 SAID_POSTED = re.compile(r'發布|發佈|公布|貼出|張貼|公告')
+SAID_DAY_OFF = re.compile(r'停課|放假|補假|連假|校慶|不上課|不用上課|沒有?課|無課')
 SAID_PLAN = re.compile(r'建議|可以|可先|不妨|最好|安排|預留|規劃|打算|預計|先')
 HAND_IN = re.compile(r'前[^，。]{0,8}?(?:交|上傳|提交|送出)')
-DOING = re.compile(r'完成|寫|做|交|上傳|準備|動手|開始')
+DOING = re.compile(r'完成|寫|做|交|上傳|準備|動手|開始|處理|(?:排|安排|分配)[在到於]')
 AFTER_THE_FACT = re.compile(r'成績|公布|檢討|複習|詢問|聯絡|查看|確認')
 BOUNDARY = re.compile(r'[，,。；;！!？?、（()）]')
 # Rules about wording, not about a fact of the course: one of these never costs the student the whole answer.
@@ -373,8 +374,23 @@ def schedule_claims(answer):
     return []
 
 
+# "11/10（二）、11/11（三）和 11/12": one list, so the words around it are about every date in it.
+SAME_LIST = re.compile(r'[\s*]*(?:[（(][^）)\d]{1,3}[）)])?[\s*]*[、和與及跟][\s*]*')
+
+WEEKDAY = re.compile(r'[\s*]*[（(](?:星期|禮拜|週|周)?[一二三四五六日天][）)][\s*]*')
+
+
 def date_role(text, start, end, dates):
-    """What the words around the date at text[start:end] say it is."""
+    """What the words around the date (or the list of dates) at text[start:end] say it is."""
+    spans = sorted((begin, stop) for _, begin, stop in dates)
+    for begin, stop in reversed(spans):
+        if stop <= start and SAME_LIST.fullmatch(text, stop, start):
+            start = begin
+    for begin, stop in spans:
+        if begin >= end and SAME_LIST.fullmatch(text, end, begin):
+            end = stop
+    weekday = WEEKDAY.match(text, end)  # "11/11（三）校慶停課": the bracket does not end the clause
+    end = weekday.end() if weekday else end
     left = max([match.end() for match in BOUNDARY.finditer(text, 0, start)]
                + [stop for _, begin, stop in dates if stop <= start], default=0)
     right = min([match.start() for match in BOUNDARY.finditer(text, end)]
@@ -391,7 +407,9 @@ def date_role(text, start, end, dates):
         return 'posted'
     if SAID_PLAN.search(clause):
         return 'plan'
-    return 'deadline' if HAND_IN.match(after.strip()) else 'unsaid'
+    if HAND_IN.match(after.strip()) or (SAID_DAY_OFF.search(after) and HAND_IN.search(after)):
+        return 'deadline'
+    return 'day_off' if SAID_DAY_OFF.search(clause) else 'unsaid'
 
 
 def is_later(stated, limit):
@@ -596,7 +614,7 @@ def deadline_findings(text, dates, mentions, inherited, facts, affirmed=frozense
             found = [submission_finding(stated, item) for item in items]
             findings += [found[0]] if all(found) else []
             continue
-        if role in {'opened', 'posted'}:
+        if role in {'opened', 'posted', 'day_off'}:
             continue  # the days themselves are compared with the records in unknown_claims
         if role == 'plan':
             limits = [date for item in items if item['effective'] for date in item['effective']['dates']]

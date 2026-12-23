@@ -21,6 +21,22 @@ class ClarificationNeeded(ModelError):
         self.candidates = list(candidates)
 
 
+# A plain report about one's own to-do ("〔〕做了20分鐘，還剩10分鐘", "〔〕做完了") asks to save it, and so
+# does "把〔〕標記為完成". Questions, other people's words and open conditions do not.
+NOT_A_REPORT = re.compile(r'說|聽|公告|通知|表示|提到|好像|應該|可能|以為|哪|什麼|甚麼|嗎|呢|吧|沒|未|多少|多久|幾|何時|誰'
+                          r'|好不好|要不要|之後|以後|完後|的話|要是|才能|才可|才會|需要|必須|計畫|計劃|打算|預計|明天|後天|下週')
+WHEN = r'(?:我|今天|今晚|昨天|剛剛|剛才|剛|已經|已|終於|都|全部|\s)*'
+DONE = r'(?:做完|寫完|讀完|完成|弄好|弄完|搞定)'
+AMOUNT = rf'(?:{NUMBER}|半)\s*個?\s*半?\s*(?:分鐘|分|小時|鐘頭)'
+OWN_REPORT = re.compile(
+    rf'^{WHEN}〔〕[\s，,：:]*{WHEN}{DONE}了?[\s。.!！]*(?:$|[，,。；;])'
+    rf'|^{WHEN}{DONE}了?\s*〔〕\s*了?[\s。.!！]*(?:$|[，,。；;])'
+    rf'|^{WHEN}〔〕[\s，,：:]*{WHEN}(?:{FIELD_WORDS["completed_minutes"]}|{FIELD_WORDS["remaining_minutes"]})[\s了約大概]*{AMOUNT}'
+    rf'|^{WHEN}〔〕.{{0,12}}?(?:改成|改為|設為|設成|標記為|標成)')
+ORDER = re.compile(r'^\s*(?:把|將(?!會|要|於|在|來|近)).+?(?:標記|標成|設為|設成|設定|改為|改成|更新|延後|延到|提前|調到|調成|調高|調低|移除|刪除)')
+TASK_ID = re.compile(r'(?<![A-Za-z0-9_-])(?:P\d{2,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![A-Za-z0-9_-])')
+
+
 def mutation_requested(question, names=(), *, scope=UNPARSED):
     # The date is only needed for parsing standalone callers. The assistant
     # supplies the scenario's parsed request. Embeddings never authorize edits.
@@ -42,8 +58,11 @@ def mutation_requested(question, names=(), *, scope=UNPARSED):
         question = re.sub(r'不要新增(?:新項目|項目|新紀錄|紀錄)?', '', question)
     if re.search(r'如果|假如|假設(?!檢定)|若是|不要|別|不必|不用|是否|能不能|可不可以|怎麼|如何|為什麼|會怎樣|[?？]', question) or question.lstrip().startswith(('「','“','"','`')):
         return False
-    return bool(re.search(r'(?:請|幫我|替我|我要|我想|我已經|我已|我)(?:.*?)(?:新增|加入|登錄|匯入|記錄|記住|保存|設定|更新|修改|改成|改為|標記|完成|做了|做完|剩下|剩餘|移除|刪除)',question)
-                or re.match(r'^(新增|加入|登錄|匯入|記錄|保存|設定|更新|修改|標記|移除)',question.strip()))
+    plain = TASK_ID.sub('〔〕', question)
+    if ORDER.search(plain) or (OWN_REPORT.search(plain) and not NOT_A_REPORT.search(plain)):
+        return True
+    return bool(re.search(r'(?:請|幫我|替我|我要|我想|我已經|我已|我)(?:.*?)(?:新增|加入|登錄|匯入|記錄|記住|記下|保存|設定|更新|修改|改成|改為|標記|完成|做了|做完|剩下|剩餘|移除|刪除)',question)
+                or re.match(r'^(新增|多加|加入|登錄|匯入|記錄|保存|設定|更新|修改|標記|移除)',question.strip()))
 
 
 def object_schema(properties, required=None):
@@ -556,7 +575,7 @@ def read_plan_object(text):
     return value
 
 
-def parse_actions(text, question, tools, *, writes_enabled=True, scope=UNPARSED):
+def parse_actions(text, question, tools, *, writes_enabled=True, scope=UNPARSED, names=()):
     from jsonschema import Draft202012Validator
     plan=read_plan_object(text)
     actions=plan.get('actions',[]) if isinstance(plan,dict) else []
@@ -564,7 +583,7 @@ def parse_actions(text, question, tools, *, writes_enabled=True, scope=UNPARSED)
         raise ModelError('模型回傳的個人資料操作清單格式無效，未保存。')
     if not actions:
         return []
-    if not writes_enabled or not mutation_requested(question, scope=scope):
+    if not writes_enabled or not mutation_requested(question, names, scope=scope):
         raise ModelError('本輪沒有明確的資料修改要求，未執行模型提出的更新。')
     if list(Draft202012Validator(action_schema(tools)).iter_errors(actions)):
         raise ModelError('模型回傳的個人資料更新欄位無效，未保存。')
