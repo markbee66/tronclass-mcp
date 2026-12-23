@@ -62,7 +62,7 @@ University students who manage several courses, group work and limited free time
 - **Finds the current rule.** It reads assignments together with announcements and shows the source.
 - **Keeps three questions apart.** "When is it due?", "Have I submitted it?" and "How much work is left?" use different records.
 - **Helps decide what to do first.** It orders course, group and personal tasks by deadline, prerequisites and goals, fits them into free time, and warns when time is short.
-- **Saves only what the student asked for.** Values are checked against the student's own message before saving.
+- **Saves only what the student asks for or reports.** Values are checked against the student's own message before saving.
 
 ### Goals and KPIs
 
@@ -71,7 +71,7 @@ These are the five KPIs on our A3 poster.
 | KPI | Current result |
 |---|---|
 | Academic data categories | **19 of 19** available as read-only MCP tools |
-| Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 Dec 2026. Long requests can still time out. |
+| Remote AI connectivity | Connected. A remote Ollama model answered live questions on 14 and 23 Dec 2026. Long requests can still time out. |
 | Data retrieval accuracy | System 1: 8 of 12 edge-case questions correct at midterm. System 2, live model, 23 Dec 2026, graded by AI: **22 of 24** new questions fully correct, and **32 of 34** on the older set that we also used to find problems. The midterm used other questions, so the results cannot be compared directly. [Full result](docs/live-evaluation-2026-12-23.md) |
 | MCP tool execution | **40 tools** in use. The five questions in [Usage](#usage) need no language model at all. |
 | Task scheduling efficiency | In the sample scenario, the plan fills **120 of 120** free minutes and lists the tasks that do not fit |
@@ -117,7 +117,7 @@ Four roles use the language model. None of them can call a tool directly.
 | Answerer | Writes the reply from the retrieved records |
 | Answer reviewer | Compares the reply with the same records |
 
-Ordinary Python code runs the tools and checks dates, scores, targets and values. Each stage can be corrected once. If the problem remains, the system blocks the answer or asks the student. Simple lookups can skip the reviewer agents, and the log records that. Details: [agent collaboration](docs/agent-collaboration.md).
+Ordinary Python code runs the tools and checks dates, scores, targets and values. Each stage can be corrected once. After that, a wrong date or score blocks the answer, a wording fault removes only that sentence, and an unclear request leads to a question back to the student. Simple lookups can skip the reviewer agents, and the log records that. Details: [agent collaboration](docs/agent-collaboration.md).
 
 ### MCP server
 
@@ -222,6 +222,7 @@ The personal-task results change after you edit the tasks.
 
 - `When is Data Structures assignment 3 due? Show the source.`
 - `I only have two hours today. What should I do first?`
+- `整理小組報告資料做完了。` (*I have finished collecting the group report material.* This marks the task as done in your personal tasks.)
 
 Open **Sources and tool log** under an answer to see which tools and checks were used. The **Tasks & schedule** tab offers the same planning tools as forms.
 
@@ -235,7 +236,7 @@ Run `Start-Panel.bat` and load the `chrome-extension` folder in Chrome to use th
 
 ## 5. Verification · 查核與驗證
 
-> **中文摘要**：期中版（System 1）的四個錯誤，期末版（System 2）都會攔下。完整對照見 [VERIFICATION_LOG.md](VERIFICATION_LOG.md)。
+> **中文摘要**：期中版（System 1）的四個錯誤，期末版（System 2）都會攔下，完整對照見 [VERIFICATION_LOG.md](VERIFICATION_LOG.md)。用真實模型測試，新題 24 題對 22 題，原本的 34 題對 32 題（由 AI 評分）。12 月 18 日發表會後的改進也列在下方。
 
 | Question | ❌ System 1 answered | ✅ System 2 |
 |---|---|---|
@@ -257,16 +258,29 @@ Run the automated tests:
 .venv\Scripts\python.exe -m pytest -q
 ```
 
+### Improvements after the 18 December showcase
+
+| Problem | 18 Dec version | Now |
+|---|---|---|
+| Simple lookups used the AI model | 4 model requests for "Which assignments have I not submitted?" | **0 requests.** The program reads the records and writes the answer. |
+| The assistant was a separate page | Students switched between the course page and the app | A [Chrome side panel](docs/chrome-side-panel.md) opens beside the course page |
+| An invented course date could pass | "The Data Science assignment is due 10 November" was shown | **Blocked.** Neither the course nor the date is in the data. |
+| A correct answer could be rejected | "Lab 5 adds 20 points to your grade" was rejected as a wrong course total | **Accepted.** The check sees that 20 is the share of one item. |
+
+Except for the side panel, we gave the same input to the last version before the showcase (`2f65e1d`) and to the current one. The requests were counted with a simulated model, so they do not show how fast a real model answers.
+
 ### Accuracy with a live model
 
-We tested with the real model on 23 December 2026, in two ways.
+We tested with the real model on 23 December 2026, on two sets of questions.
 
 | Question set | First version | Improved version |
 |---|---|---|
 | **New questions**, with answers written before the run | 19 of 24 | **22 of 24** |
 | The 34 older questions, which we also used to find problems | 25 of 34 | **32 of 34**, 2 partly correct, 0 wrong |
 
-**The new questions are the fairer measure**, because we had not adjusted the program to them. They showed two more problems, which we then fixed. The largest cause of errors was our own checker: it blocked good answers because they also mentioned another date. It now works out what each date is, such as a deadline, a hand-in time or a suggestion.
+**The new questions are the fairer measure**, because we had not adjusted the program to them. We wrote 25, but one is not counted because the server timed out on it twice. The two wrong answers showed two more problems. After the fixes, one of them is right and the other is partly right: a study plan that names day 1 to 3 without dates.
+
+The largest cause of errors was our own checker: it blocked good answers because they also mentioned another date. It now works out what each date is, such as a deadline, a hand-in time or a suggestion.
 
 Each question was asked once per version. The answers were graded by AI against answers written beforehand, and a team member has not checked the grades yet. See [the runs and the reasons](docs/live-evaluation-2026-12-23.md).
 
