@@ -188,7 +188,9 @@ def evidence_facts(tool_results, courses=(), entities=()):
     tasks = [dict(names=[compact(row['title']), compact(row['task_id'])], due=stored_moment(row['deadline']))
              for result in tool_results if result.get('tool') == 'personal_tasks' for row in result.get('records', [])
              if row.get('deadline') and not any(alias and alias in compact(row['title']) for alias in aliases)]
-    return dict(tasks=tasks, announcement_query=bool(announcements) or any(
+    task_titles = {row['task_id']: row['title'] for result in tool_results for row in result.get('records', [])
+                   if isinstance(row, dict) and row.get('task_id') and row.get('title')}
+    return dict(tasks=tasks, task_titles=task_titles, announcement_query=bool(announcements) or any(
                     r.get('tool')=='announcements' or 'official_announcements' in r for r in tool_results),
                 deadlines={key: facts for key, facts in deadlines.items() if facts['sources']},
                 assignments=deadlines, grades=grade_facts(tool_results, courses),
@@ -305,6 +307,21 @@ def schedule_claims(answer):
     return []
 
 
+ONLY_ANNOUNCEMENT = re.compile(r'(?:課程|相關|最新|新|官方|正式|老師|教師|助教|系統|的|公告)+')
+
+
+def without_task_names(text, titles):
+    """The sentence with to-do names blanked: "閱讀課程公告" names a task and says nothing about announcements.
+    A name that is itself just "課程公告" counts only in quotes or beside its ID."""
+    for task_id, title in sorted(titles.items(), key=lambda item: -len(item[1])):
+        name, key = re.escape(normalize(title)), re.escape(task_id)
+        text = re.sub(rf'[「『"“《]\s*{name}\s*[」』"”》]|(?<![A-Za-z0-9]){key}[\s|*:：]*{name}'
+                      rf'|{name}(?=[\s*]*[（(]\s*{key}\s*[）)])', '「待辦」', text)
+        if not ONLY_ANNOUNCEMENT.fullmatch(compact(title)):
+            text = re.sub(name, '「待辦」', text)
+    return text
+
+
 def check_answer(answer, facts, unmatched=(), unknown_courses=()):
     """Findings for one written answer; an empty list means nothing contradicted the evidence."""
     from tronclass.homework_facts import check_homework_counts
@@ -337,7 +354,7 @@ def check_answer(answer, facts, unmatched=(), unknown_courses=()):
             context_assignments, context_course, context_task, paragraph = [], None, None, number
         text = normalize(sentence)
         if not facts.get('announcement_query') and '公告' in text:
-            plain = re.sub(r'[|*\s：:]', '', text)
+            plain = re.sub(r'[|*\s：:]', '', without_task_names(text, facts.get('task_titles', {})))
             if re.search(r'(?:查無|未查到|沒有|無相關|找不到)[^，。]{0,14}公告|'
                          r'公告(?:欄|紀錄|記錄|資料)?(?:沒有|無相關|查無|未查到|找不到|無$)', plain):
                 findings.append(dict(code='unqueried_source',entity='announcements',
